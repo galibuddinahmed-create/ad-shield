@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#146C5A</color>
+    <color name="accent">#146C5A</color>
+    <color name="background">#FCFCFB</color>
+    <color name="ink">#0B0B0B</color>
+    <color name="ink_secondary">#52514E</color>
+    <color name="on_status">#FFFFFF</color>
+    <color name="good">#1B7A3D</color>
+    <color name="waiting">#8A5A00</color>
+    <color name="problem">#C62828</color>
+    <color name="idle">#5F6368</color>
+</resources>

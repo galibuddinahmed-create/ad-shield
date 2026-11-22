@@ -1,0 +1,51 @@
+# Ad Shield – notes for Claude
+
+On-phone DNS ad blocker for Android (Kotlin, no AndroidX, no dependencies). The owner is a non-coder on
+a POCO F6 Pro (HyperOS 3, Android 16): explain manual steps plainly, Xiaomi-specific.
+
+## Why it exists (owner's choices, 2026-11-22)
+
+- Replaces paid Control D. Free DNS services were rejected because they can impose limits, so the
+  blocking must happen on the phone.
+- Just an ad blocker: **no built-in VPN**. It pauses while the owner's own VPN app is on and comes back
+  afterwards by itself.
+
+## Build
+
+No local Java/Android SDK. Edit → commit → push → GitHub Actions:
+1. `build`: `tools/fetch_lists.py` bundles today's lists, unit tests (including the real lists against
+   `app/src/test/resources`), signed APK.
+2. `emulator-test` (API 30 and 36): that same signed APK, plus `fakevpn` as the other VPN. About 30 min.
+3. `publish`, on main only, if both pass → `.../releases/latest/download/Ad-Shield.apk`.
+
+Same signing key and secrets as the owner's other apps; never regenerate the key.
+
+## How it fits together
+
+- `ShieldService` (VpnService) routes only a pretend DNS server, 10.111.222.2, into `Tunnel`. All other
+  traffic bypasses the app.
+- `Tunnel` → `core/Resolver` → `core/Policy` (my rules → never-block names → lists) → `Upstream`.
+- `core/Handover` decides when the VPN slot may be taken. `NetworkWatch` spots other VPNs.
+- `Filters` holds the lists as sorted hashes (`core/RuleList`) and updates them.
+
+## Rules that must hold
+
+- **Never call `VpnService.prepare` while another VPN is on or may be connecting.** With earlier consent
+  it silently disconnects that VPN. Check `NetworkWatch.otherVpnActive` first.
+- Detect other VPNs with `allNetworks`: a callback alone misses split-tunnel VPNs before API 31.
+- `onRevoke` must not call super (it stops the service).
+- Keep `allowFamily` for both families (otherwise IPv6 is cut off) and `setMetered(false)`.
+- Keep `SUPPORTS_ALWAYS_ON` false: always-on would stop the owner's VPN connecting.
+- The service type stays `specialUse`: `systemExempted` fails while another app holds the slot.
+- Names looked up are never written to storage, logs or the report.
+
+## Network gotchas (owner's ISP, e& UAE)
+
+- Plain port-53 DNS to any address is answered by the ISP, so "use server X on port 53" silently does nothing.
+- 1.1.1.1 HTTPS/TLS fails its certificate check there. Quad9 DoH needs HTTP/2, which HttpsURLConnection
+  doesn't speak. Working: 8.8.8.8, 8.8.4.4, 94.140.14.140. The network's own DNS is the last resort.
+
+## Known limits
+
+- Ads served from the app's own domains (YouTube, Instagram, Facebook, TikTok) can't be blocked by DNS.
+- Apps with their own encrypted DNS, and any Private DNS hostname, go around it (the latter is warned about).
