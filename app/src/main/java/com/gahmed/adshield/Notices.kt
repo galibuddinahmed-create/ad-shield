@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.provider.Settings
 import android.text.format.DateFormat
 import java.util.Date
 
@@ -26,14 +27,24 @@ fun Context.statusText(state: State, resumesAt: Long): StatusText {
     }
 }
 
+/**
+ * The permanent notification. The owner can hide it, but only with Android's own switch: a channel the
+ * app hides is put straight back for a foreground service. While it's hidden, a normal notification
+ * says when blocking has stopped working.
+ */
 class Notices(private val context: Context) {
     private val manager = context.systemService<NotificationManager>()
     private var shown: String? = null
+    private var alerted: State? = null
 
     init {
         val channel = NotificationChannel(CHANNEL, "Blocking status", NotificationManager.IMPORTANCE_LOW)
         channel.setShowBadge(false)
         manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(
+            NotificationChannel(PROBLEMS, "Blocking stopped working", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        manager.cancel(PROBLEM_ID) // left from before a restart, and possibly out of date
     }
 
     fun openApp(): PendingIntent = PendingIntent.getActivity(
@@ -61,10 +72,36 @@ class Notices(private val context: Context) {
     }
 
     fun update(state: State, resumesAt: Long) {
-        val key = "$state/$resumesAt"
+        val hidden = hidden(context)
+        alert(if (hidden) state else null)
+        // Hidden is part of the key, so switching it back on shows it again at once.
+        val key = "$state/$resumesAt/$hidden"
         if (key == shown) return
         manager.notify(ID, build(state, resumesAt))
         shown = key
+    }
+
+    fun clearAlert() = alert(null)
+
+    /** Posts once for each problem, so a swiped-away alert stays away. */
+    private fun alert(state: State?) {
+        val problem = state?.takeIf { it == State.PRIVATE_DNS || it == State.NEEDS_PERMISSION }
+        if (problem == alerted) return
+        alerted = problem
+        if (problem == null) {
+            manager.cancel(PROBLEM_ID)
+            return
+        }
+        val text = context.statusText(problem, 0)
+        val notification = Notification.Builder(context, PROBLEMS)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle(text.title)
+            .setContentText(text.detail)
+            .setStyle(Notification.BigTextStyle().bigText(text.detail))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .build()
+        manager.notify(PROBLEM_ID, notification)
     }
 
     private fun action(label: String, action: String, request: Int): Notification.Action {
@@ -77,6 +114,35 @@ class Notices(private val context: Context) {
 
     companion object {
         const val ID = 1
+        private const val PROBLEM_ID = 2
+
+        // Keep both IDs: Android stores the owner's on/off choice against them.
         private const val CHANNEL = "status"
+        private const val PROBLEMS = "problems"
+
+        fun hidden(context: Context): Boolean {
+            val manager = context.systemService<NotificationManager>()
+            return !manager.areNotificationsEnabled() || channelOff(manager, CHANNEL)
+        }
+
+        fun canAlert(context: Context): Boolean {
+            val manager = context.systemService<NotificationManager>()
+            return manager.areNotificationsEnabled() && !channelOff(manager, PROBLEMS)
+        }
+
+        private fun channelOff(manager: NotificationManager, id: String) =
+            manager.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE
+
+        /** Android's switch for the permanent notification, or for all of the app's if those are off. */
+        fun openSwitch(context: Context): Boolean {
+            val manager = context.systemService<NotificationManager>()
+            val everything = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            if (!manager.areNotificationsEnabled()) return context.tryStart(everything)
+            val justThisOne = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+            return context.tryStart(justThisOne) || context.tryStart(everything)
+        }
     }
 }

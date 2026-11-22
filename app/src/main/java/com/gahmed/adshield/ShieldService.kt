@@ -1,5 +1,6 @@
 package com.gahmed.adshield
 
+import android.app.NotificationManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -53,7 +54,8 @@ class ShieldService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     // Handler timers stand still while the phone sleeps, so look again when the screen comes on.
-    private val screen = object : BroadcastReceiver() {
+    // Also when the owner flips a notification switch, so the notification or alert follows at once.
+    private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) shield.stats.save() else reconcile()
         }
@@ -67,11 +69,14 @@ class ShieldService : Service() {
         watch.start()
         val local = Intent(this, TunnelService::class.java).setAction(TunnelService.ACTION_LOCAL)
         bindService(local, connection, Context.BIND_AUTO_CREATE)
-        val events = IntentFilter().apply {
+        // All four can only be sent by Android, so no export flag is needed.
+        val wanted = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+            addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
         }
-        registerReceiver(screen, events)
+        registerReceiver(events, wanted)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -131,6 +136,7 @@ class ShieldService : Service() {
                 closeTunnel()
                 shield.publish(State.OFF)
                 shield.stats.save()
+                notices.clearAlert()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 foreground = false
                 stopSelf(lastStartId)
@@ -230,7 +236,7 @@ class ShieldService : Service() {
         tunnelService?.revoked = null
         tunnelService = null
         unbindService(connection)
-        unregisterReceiver(screen)
+        unregisterReceiver(events)
         shield.stats.save()
         if (!shield.store.enabled) shield.publish(State.OFF)
         super.onDestroy()

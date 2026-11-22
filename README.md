@@ -18,6 +18,12 @@ subscription and no lookup quota.
 Just connect it. Android allows one at a time, so Ad Shield pauses. About 30 seconds after you
 disconnect, it comes back by itself. While paused, ads are not blocked.
 
+## Hiding the notification
+
+With Ad Shield on, go to **Settings → Notification → Hide notification**, switch it off on the screen
+that opens and press Back. Blocking carries on, and you still get an alert if it stops working.
+Android's small VPN key icon can't be hidden.
+
 ## When an app stops working
 
 Open the app, then Ad Shield → **What was blocked** → tap the top red name → **Always allow**.

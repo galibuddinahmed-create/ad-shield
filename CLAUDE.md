@@ -8,7 +8,8 @@ a POCO F6 Pro (HyperOS 3, Android 16): explain manual steps plainly, Xiaomi-spec
 - Replaces paid Control D. Free DNS services were rejected because they can impose limits, so the
   blocking must happen on the phone.
 - Just an ad blocker: **no built-in VPN**. It pauses while the owner's own VPN app is on and comes back
-  afterwards by itself.
+  afterwards by itself. (A built-in VPN was considered on 2026-11-23 and dropped again by the owner.)
+- The permanent notification can be hidden (Settings → Notification).
 
 ## Build
 
@@ -44,6 +45,12 @@ Same signing key and secrets as the owner's other apps; never regenerate the key
 - Keep `SUPPORTS_ALWAYS_ON` false: always-on would stop the owner's VPN connecting.
 - The service type stays `specialUse`: `systemExempted` fails while another app holds the slot.
 - Names looked up are never written to storage, logs or the report.
+- **The app can't hide the foreground notification itself.** NotificationManagerService raises an
+  app-lowered channel back to LOW. Only the owner's switch sticks, and only after the notification has
+  appeared once (`isUserVisibleTaskShown`), hence "turn on first". So keep the channel IDs `status` and
+  `problems`, and don't replace this with an in-app toggle.
+- Everything must work with the notification hidden: most of the e2e run from `hide_notification` on
+  does so.
 
 ## Network gotchas (owner's ISP, e& UAE)
 

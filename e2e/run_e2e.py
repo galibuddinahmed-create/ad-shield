@@ -146,6 +146,49 @@ def tap(text, scrolls=4):
     return False
 
 
+def posted(number):
+    """Is Ad Shield's notification with this ID up? (1 = the permanent one, 2 = the problem alert.)"""
+    dump = shell("dumpsys notification --noredact")
+    if "Notification List:" not in dump and "NotificationRecord" not in dump:
+        raise RuntimeError("couldn't read the notifications")
+    return bool(re.search(rf"NotificationRecord\([^\n]*pkg={re.escape(APP)} [^\n]*\bid={number} ", dump))
+
+
+def in_foreground():
+    dump = shell(f"dumpsys activity services {APP}/.ShieldService", check=False)
+    return "isForeground=true" in dump
+
+
+def shows(text):
+    """Anywhere on the screen. Android puts some screen titles in content-desc rather than text."""
+    shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)
+    return text.lower() in shell("cat /sdcard/ui.xml", check=False).lower()
+
+
+def flip_switch(to_on):
+    """Flips the main switch on Android's own settings screen, the way a person would."""
+
+    def switch():
+        shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)
+        for node in re.findall(r"<node [^>]*>", shell("cat /sdcard/ui.xml", check=False)):
+            if 'checkable="true"' in node:
+                x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                return (x1 + x2) // 2, (y1 + y2) // 2, 'checked="true"' in node
+        return None
+
+    found = wait_for(switch, 15)
+    if not found:
+        xml = shell("cat /sdcard/ui.xml", check=False)
+        print(f"      | no switch on screen: {re.findall(r' text=.([^' + chr(34) + ']+)', xml)[:30]}", flush=True)
+        return False
+    x, y, on = found
+    if on != to_on:
+        shell(f"input tap {x} {y}")
+        time.sleep(2)
+    after = switch()
+    return bool(after) and after[2] == to_on
+
+
 def wait_booted():
     adb("wait-for-device")
     booted = wait_for(lambda: shell("getprop sys.boot_completed", check=False).strip() == "1", 300, every=2)
@@ -226,6 +269,7 @@ def private_dns():
     shell("settings put global private_dns_specifier dns.google")
     shell("settings put global private_dns_mode hostname")
     check("warns when Private DNS has an address", becomes("PRIVATE_DNS", 30))
+    check("no extra alert while the notification shows", not posted(2))
     open_app()
     screenshot("04-private-dns")
     shell("settings put global private_dns_mode off")
@@ -365,6 +409,76 @@ def cancelled_at_once():
     check("resumes after a VPN is cancelled straight away", resumed)
 
 
+def hide_notification():
+    check("the notification shows to begin with", wait_for(lambda: posted(1), 15))
+    open_app()
+    tap("Settings")
+    screenshot("10-notification-showing")
+    opened = tap("Hide notification")
+    check("Hide opens Android's switch for that notification", opened and wait_for(lambda: shows("Blocking status"), 15))
+    screenshot("11-android-switch")
+    check("the switch can be turned off", opened and flip_switch(to_on=False))
+    screenshot("12-android-switch-off")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(3)
+    check("Settings then says Hidden", find_on_screen("Hidden"))
+    screenshot("13-notification-hidden")
+    check("the notification is gone", wait_for(lambda: not posted(1), 15))
+    check("the service keeps running while hidden", in_foreground())
+    check("still blocking while hidden", is_blocked("bidder.criteo.com"))
+
+
+def hidden_alert():
+    shell("settings put global private_dns_specifier dns.google")
+    shell("settings put global private_dns_mode hostname")
+    check("while hidden, notices Private DNS", becomes("PRIVATE_DNS", 30))
+    check("and posts an alert", wait_for(lambda: posted(2), 15))
+    check("without bringing the notification back", not posted(1))
+    shell("cmd statusbar expand-notifications", check=False)
+    time.sleep(3)
+    screenshot("14-problem-alert")
+    shell("cmd statusbar collapse", check=False)
+    shell("settings put global private_dns_mode off")
+    check("while hidden, recovers from it", becomes("BLOCKING", 30))
+    check("the alert clears", wait_for(lambda: not posted(2), 15))
+
+
+def hidden_vpn():
+    since = mark()
+    check("while hidden, another VPN can connect", fake("connect") == "prepared")
+    check("while hidden, steps aside", becomes("OTHER_VPN", 25))
+    time.sleep(45)
+    text = since()
+    check("while hidden, never disconnects the VPN", "REVOKED" not in text and "tunnel up" not in text)
+    check("stays hidden during the VPN", not posted(1))
+
+    since = mark()
+    started = time.time()
+    fake("disconnect")
+    resumed = wait_for(lambda: "tunnel up" in since(), 90)
+    took = round(time.time() - started)
+    check("while hidden, resumes within 50 seconds", resumed and took <= 50, f"{took} seconds")
+    check("while hidden, blocks again", is_blocked("fastlane.rubiconproject.com"))
+    check("stays hidden after the VPN", not posted(1))
+
+
+def still_hidden(after):
+    time.sleep(3)
+    check(f"stays hidden after {after}", not posted(1) and in_foreground())
+
+
+def show_notification():
+    open_app()
+    tap("Settings")
+    opened = tap("Show notification")
+    check("Show opens the same switch", opened and wait_for(lambda: shows("Blocking status"), 15))
+    check("the switch can be turned back on", opened and flip_switch(to_on=True))
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(3)
+    check("Settings then says Showing", find_on_screen("Showing"))
+    check("the notification comes back", wait_for(lambda: posted(1), 15))
+
+
 def killed():
     fake("connect")
     becomes("OTHER_VPN", 25)
@@ -388,6 +502,7 @@ def killed():
             if APP in line or "estart" in line or "Vpn" in line:
                 print("      > " + line[:300], flush=True)
     check("blocks again after being killed", recovered)
+    still_hidden("being killed")
 
 
 def abandoned():
@@ -429,6 +544,7 @@ def update_and_reboot():
     since = mark()
     adb("install", "-r", APK)
     check("carries on after an app update", wait_for(lambda: "tunnel up" in since(), 90))
+    still_hidden("an app update")
 
     adb("reboot")
     time.sleep(15)
@@ -437,6 +553,7 @@ def update_and_reboot():
     check("carries on after a phone restart", wait_for(lambda: "tunnel up" in log(), 240, every=3))
     check("internet works after restart", wait_online())
     check("blocks after restart", is_blocked("mc.yandex.ru"))
+    still_hidden("a phone restart")
 
 
 def screens_and_off():
@@ -452,6 +569,7 @@ def screens_and_off():
     check("Turn off button", tap("Turn off"))
     check("switches off", becomes("OFF", 15))
     time.sleep(3)
+    check("no notifications are left when off", not posted(1) and not posted(2))
     check("nothing is blocked when off", resolves("tpc.googlesyndication.com"))
 
 
@@ -462,7 +580,10 @@ def main():
     for step in (
         private_dns, fallback, encrypted_route, list_update, allow_rule, other_vpn, reconnect_gap, split_tunnel, slow_vpn,
         cancelled_at_once,
-        killed, abandoned, pause_button, dozing, network_change, names_not_saved, update_and_reboot, screens_and_off,
+        # From here to show_notification, everything runs with the notification hidden.
+        hide_notification, hidden_alert, hidden_vpn,
+        killed, abandoned, pause_button, dozing, network_change, names_not_saved, update_and_reboot,
+        show_notification, screens_and_off,
     ):
         print(f"--- {step.__name__}", flush=True)
         try:

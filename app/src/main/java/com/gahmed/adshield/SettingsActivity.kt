@@ -18,6 +18,9 @@ import java.text.NumberFormat
 import java.util.Date
 
 class SettingsActivity : ColumnActivity() {
+    private lateinit var notificationState: TextView
+    private lateinit var notificationInfo: TextView
+    private lateinit var notificationButton: Button
     private lateinit var listInfo: TextView
     private lateinit var updateButton: Button
     private lateinit var myRules: LinearLayout
@@ -26,6 +29,15 @@ class SettingsActivity : ColumnActivity() {
         super.onCreate(savedInstanceState)
         val column = buildColumn()
         column.text("Settings", 24f, bold = true)
+
+        column.text("Notification", 18f, bold = true, top = 18)
+        notificationState = column.text(bold = true, top = 4)
+        notificationInfo = column.text(size = 14f, color = R.color.ink_secondary, top = 4)
+        notificationButton = column.button("Hide notification") {
+            if (!Notices.openSwitch(this)) {
+                toast("Open your phone's Settings → Apps → Ad Shield → Notifications → Blocking status.")
+            }
+        }
 
         column.text("How much to block", 18f, bold = true, top = 18)
         column.choices(Strength.entries, app.store.strength, { it.title }, { it.detail }) {
@@ -65,6 +77,7 @@ class SettingsActivity : ColumnActivity() {
     }
 
     override fun refresh() {
+        refreshNotification()
         val filters = app.filters
         val updated = filters.updatedAt()
         val lines = listOfNotNull(
@@ -80,6 +93,29 @@ class SettingsActivity : ColumnActivity() {
         listInfo.show(lines.joinToString("\n"))
         updateButton.isEnabled = !filters.updating
         updateButton.show(if (filters.updating) "Updating…" else "Update now")
+    }
+
+    private fun refreshNotification() {
+        val hidden = Notices.hidden(this)
+        val on = app.store.enabled
+        notificationState.show(
+            when {
+                hidden -> "Hidden"
+                on -> "Showing"
+                else -> "Shows while Ad Shield is on"
+            }
+        )
+        notificationInfo.show(
+            when {
+                // Hiding it before it has appeared once doesn't stick: Android switches it back on.
+                !hidden && !on -> "To hide it, turn on Ad Shield first."
+                !hidden -> "To hide it, tap below, switch it off on the next screen, then press Back. Blocking carries on."
+                Notices.canAlert(this) -> "Blocking carries on. You'll still get an alert if it stops working."
+                else -> "Blocking carries on. Its alerts are off too, so it can't warn you if it stops working."
+            }
+        )
+        notificationButton.show(if (hidden) "Show notification" else "Hide notification")
+        notificationButton.isEnabled = hidden || on
     }
 
     private fun <T> LinearLayout.choices(
@@ -152,6 +188,7 @@ class SettingsActivity : ColumnActivity() {
             "strength=${app.store.strength} rules=${app.filters.ruleCount} updated=${Date(app.filters.updatedAt())}",
             "list problem=${app.filters.problem}",
             "today lookups=${counts.lookups} blocked=${counts.blocked}",
+            "notification hidden=${Notices.hidden(this)} can alert=${Notices.canAlert(this)}",
             "battery unrestricted=${systemService<PowerManager>().isIgnoringBatteryOptimizations(packageName)}",
         ).joinToString("\n")
         systemService<ClipboardManager>().setPrimaryClip(ClipData.newPlainText("Ad Shield report", report))
