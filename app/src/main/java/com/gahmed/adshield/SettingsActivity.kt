@@ -148,7 +148,7 @@ class SettingsActivity : ColumnActivity() {
             "other VPN seen now=${NetworkWatch.otherVpnActive(this)} before=${app.store.sawOtherVpn}",
             "hold until=${Date(app.store.holdUntil)} paused until=${Date(app.store.pausedUntil)}",
             "network validated=${underlying?.validated} dns servers=${underlying?.servers?.size} private dns on=${underlying?.privateDns != null}",
-            "lookups=${app.store.lookupMode} last route=${app.upstream.lastRoute}",
+            "lookups=${app.store.lookupMode} last route=${app.upstream.lastRoute} last problem=${app.upstream.lastProblem}",
             "strength=${app.store.strength} rules=${app.filters.ruleCount} updated=${Date(app.filters.updatedAt())}",
             "list problem=${app.filters.problem}",
             "today lookups=${counts.lookups} blocked=${counts.blocked}",

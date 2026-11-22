@@ -2,6 +2,7 @@ package com.gahmed.adshield
 
 import android.net.Network
 import android.os.SystemClock
+import android.util.Log
 import com.gahmed.adshield.core.Dns
 import com.gahmed.adshield.core.Question
 import com.gahmed.adshield.core.put16
@@ -43,6 +44,22 @@ class Upstream(private val store: Store) {
     var lastRoute = "none yet"
         private set
 
+    /** The newest failure, for the report. Holds server addresses, never a looked-up name. */
+    @Volatile
+    var lastProblem = "none"
+        private set
+
+    @Volatile
+    private var loggedAt = 0L
+
+    private fun problem(text: String) {
+        lastProblem = text
+        val now = SystemClock.elapsedRealtime()
+        if (now - loggedAt < 1000) return
+        loggedAt = now
+        Log.w(TAG, "upstream: $text")
+    }
+
     fun networkChanged() {
         for (server in servers) {
             server.failures.set(0)
@@ -51,7 +68,11 @@ class Upstream(private val store: Store) {
     }
 
     fun forward(query: ByteArray, q: Question): ByteArray? {
-        val net = underlying ?: return null
+        val net = underlying
+        if (net == null) {
+            problem("no network")
+            return null
+        }
         // Router and hotel names only exist on the local network, as does a Wi-Fi login page.
         val local = store.lookupMode == LookupMode.NETWORK || !net.validated || isLocal(q.name)
         return if (local) {
@@ -69,7 +90,9 @@ class Upstream(private val store: Store) {
             val now = SystemClock.elapsedRealtime()
             if (now >= deadline) break
             if (now < server.restUntil) continue
-            val reply = runCatching { post(net.network, server.url, query) }.getOrNull()
+            val reply = runCatching { post(net.network, server.url, query) }
+                .onFailure { problem("${server.url.host}: $it") }
+                .getOrNull()
                 ?.takeIf { Dns.answers(it, query, q) && Dns.code(it) != REFUSED }
             if (reply != null) {
                 server.failures.set(0)
@@ -94,6 +117,7 @@ class Upstream(private val store: Store) {
         connection.setRequestProperty("Accept", MESSAGE)
         connection.outputStream.use { it.write(body) }
         if (connection.responseCode != 200) {
+            problem("${url.host}: HTTP ${connection.responseCode}")
             connection.errorStream?.close()
             return null
         }
@@ -121,7 +145,7 @@ class Upstream(private val store: Store) {
                     }
                 }
             } catch (e: Exception) {
-                // try the network's next server
+                problem("network DNS $address: $e")
             }
         }
         return null

@@ -56,7 +56,11 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {str(detail)[:400]}", flush=True)
     if not ok:
         safe = re.sub(r"[^a-z0-9]+", "-", name.lower())
-        (out / f"fail-{safe}.log").write_text(log(), encoding="utf-8")
+        text = log()
+        (out / f"fail-{safe}.log").write_text(text, encoding="utf-8")
+        # Enough in the job log to diagnose without fetching the artifacts.
+        for line in text.splitlines()[-22:]:
+            print(f"      | {line[:300]}", flush=True)
         screenshot(f"fail-{safe}")
 
 
@@ -245,6 +249,36 @@ def fallback():
         shell(f"iptables -D OUTPUT -d {ip} -p tcp --dport 443 -j REJECT")
 
 
+def encrypted_route():
+    # With plain DNS refused for Ad Shield alone, only the encrypted route is left. Without this test,
+    # broken encryption would hide behind the fallback and quietly show lookups to the ISP.
+    uid = shell(f"stat -c %u /data/data/{APP}").strip()
+    rule = f"OUTPUT -m owner --uid-owner {uid} -p udp --dport 53 -j REJECT"
+    shell(f"iptables -I {rule}")
+    working = [name for name in ("www.kernel.org", "www.mozilla.org", "www.apache.org") if resolves(name)]
+    check("the encrypted route works by itself", len(working) >= 2, working)
+    shell(f"iptables -D {rule}")
+
+
+def list_update():
+    file = f"/data/data/{APP}/files/lists/pro.rules"
+    before = shell(f"stat -c %Y {file}").strip()
+    open_app()
+    tap("Settings")
+    check("Update now button", tap("Update now"))
+    check("lists update over the internet", wait_for(lambda: shell(f"stat -c %Y {file}").strip() != before, 120, every=3))
+    screenshot("05-lists-updated")
+    check("still blocking after an update", is_blocked("bidder.criteo.com"))
+    shell("input keyevent KEYCODE_BACK")
+
+
+def names_not_saved():
+    saved = shell(f"grep -r -l -a -e rubiconproject -e wikipedia.org /data/data/{APP}/shared_prefs /data/data/{APP}/files", check=False).strip()
+    check("looked-up names are never saved", not saved, saved)
+    own = [line for line in log().splitlines() if "AdShield" in line and ("rubiconproject" in line or "wikipedia.org" in line)]
+    check("looked-up names are never logged", not own, own[:2])
+
+
 def allow_rule():
     name = "static.criteo.net"
     check("rule test name starts blocked", is_blocked(name))
@@ -402,8 +436,8 @@ def main():
     before = turning_on()
     blocking(before)
     for step in (
-        private_dns, fallback, allow_rule, other_vpn, reconnect_gap, split_tunnel, slow_vpn,
-        killed, abandoned, pause_button, dozing, network_change, update_and_reboot, screens_and_off,
+        private_dns, fallback, encrypted_route, list_update, allow_rule, other_vpn, reconnect_gap, split_tunnel, slow_vpn,
+        killed, abandoned, pause_button, dozing, network_change, names_not_saved, update_and_reboot, screens_and_off,
     ):
         print(f"--- {step.__name__}", flush=True)
         try:
