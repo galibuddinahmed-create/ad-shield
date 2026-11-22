@@ -22,8 +22,9 @@ Same signing key and secrets as the owner's other apps; never regenerate the key
 
 ## How it fits together
 
-- `ShieldService` (VpnService) routes only a pretend DNS server, 10.111.222.2, into `Tunnel`. All other
-  traffic bypasses the app.
+- `ShieldService` (plain foreground service) is the brain. `TunnelService` (VpnService) only opens the
+  tunnel, which routes just a pretend DNS server, 10.111.222.2, into `Tunnel`. All other traffic
+  bypasses the app.
 - `Tunnel` → `core/Resolver` → `core/Policy` (my rules → never-block names → lists) → `Upstream`.
 - `core/Handover` decides when the VPN slot may be taken. `NetworkWatch` spots other VPNs.
 - `Filters` holds the lists as sorted hashes (`core/RuleList`) and updates them.
@@ -33,7 +34,12 @@ Same signing key and secrets as the owner's other apps; never regenerate the key
 - **Never call `VpnService.prepare` while another VPN is on or may be connecting.** With earlier consent
   it silently disconnects that VPN. Check `NetworkWatch.otherVpnActive` first.
 - Detect other VPNs with `allNetworks`: a callback alone misses split-tunnel VPNs before API 31.
+- **Never take the upstream network from `registerDefaultNetworkCallback`**: Android hands a VPN's maker
+  its own VPN there, so lookups loop into the tunnel (EPERM). Use `NetworkWatch.realNetwork`.
 - `onRevoke` must not call super (it stops the service).
+- **Don't merge `TunnelService` into `ShieldService`**: Android doesn't restart a killed service that
+  holds the tunnel (it unbinds before handling the death). The e2e check "blocks again after being
+  killed" covers it.
 - Keep `allowFamily` for both families (otherwise IPv6 is cut off) and `setMetered(false)`.
 - Keep `SUPPORTS_ALWAYS_ON` false: always-on would stop the owner's VPN connecting.
 - The service type stays `specialUse`: `systemExempted` fails while another app holds the slot.

@@ -1,24 +1,28 @@
 package com.gahmed.adshield
 
+import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
-import android.system.OsConstants
 import android.util.Log
 import com.gahmed.adshield.core.Handover
 import com.gahmed.adshield.core.Handover.Step
 
 /**
- * Holds the VPN slot while blocking. When another VPN takes the slot, the service stays running
- * without it and takes it back when that VPN is gone (rules in [Handover]).
+ * The long-running part. It takes the VPN slot through [TunnelService] while blocking. When another
+ * VPN takes the slot, it keeps running without it and takes it back when that VPN is gone (rules in
+ * [Handover]). Not a VpnService itself: see TunnelService for why.
  */
-class ShieldService : VpnService() {
+class ShieldService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var shield: App
     private lateinit var watch: NetworkWatch
@@ -30,6 +34,23 @@ class ShieldService : VpnService() {
     private var foreground = false
 
     private val recheck = Runnable { reconcile() }
+
+    private var tunnelService: TunnelService? = null
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            if (destroyed) return
+            val service = (binder as TunnelService.Local).service
+            service.revoked = { slotTaken() }
+            tunnelService = service
+            if (foreground) reconcile()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            tunnelService = null
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
 
     // Handler timers stand still while the phone sleeps, so look again when the screen comes on.
     private val screen = object : BroadcastReceiver() {
@@ -44,6 +65,8 @@ class ShieldService : VpnService() {
         notices = Notices(this)
         watch = NetworkWatch(this, handler) { if (foreground) reconcile() }
         watch.start()
+        val local = Intent(this, TunnelService::class.java).setAction(TunnelService.ACTION_LOCAL)
+        bindService(local, connection, Context.BIND_AUTO_CREATE)
         val events = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -141,31 +164,23 @@ class ShieldService : VpnService() {
             shield.publish(State.OTHER_VPN)
             return
         }
+        val service = tunnelService
+        if (service == null) {
+            shield.publish(State.STARTING) // carries on in onServiceConnected
+            return
+        }
         try {
-            if (prepare(this) != null) {
+            if (VpnService.prepare(this) != null) {
                 shield.publish(State.NEEDS_PERMISSION)
                 return
             }
-            val builder = Builder()
-                .setSession(getString(R.string.app_name))
-                .setConfigureIntent(notices.openApp())
-                .addAddress(TUNNEL_ADDRESS, 32)
-                .addDnsServer(TUNNEL_DNS)
-                // Only the pretend DNS server is routed here. All other traffic goes straight out.
-                .addRoute(TUNNEL_DNS, 32)
-                .allowFamily(OsConstants.AF_INET)
-                .allowFamily(OsConstants.AF_INET6)
-                .allowBypass() // casting and Wi-Fi login pages need to pick their own network
-                .addDisallowedApplication(packageName)
-                .setMtu(MTU)
-                .setMetered(false) // otherwise Android treats Wi-Fi as mobile data
-                .setBlocking(true)
-            val descriptor = builder.establish()
+            val descriptor = service.open(notices.openApp())
             if (descriptor == null) {
                 hold(Handover.LOST_MS)
                 shield.publish(State.WAITING, shield.store.holdUntil)
                 return
             }
+            watch.refresh()
             tunnel = Tunnel(descriptor, shield.resolver, shield.lookups, ::tunnelLost).also { it.start() }
             Log.i(TAG, "tunnel up")
             showRunning()
@@ -186,8 +201,8 @@ class ShieldService : VpnService() {
         }
     }
 
-    /** Another VPN took the slot. Called on a binder thread. The default would stop the service. */
-    override fun onRevoke() {
+    /** Another VPN took the slot. Called on a binder thread. */
+    private fun slotTaken() {
         handler.post {
             if (destroyed) return@post
             Log.i(TAG, "slot taken by another app")
@@ -212,6 +227,9 @@ class ShieldService : VpnService() {
         handler.removeCallbacks(recheck)
         closeTunnel()
         watch.stop()
+        tunnelService?.revoked = null
+        tunnelService = null
+        unbindService(connection)
         unregisterReceiver(screen)
         shield.stats.save()
         if (!shield.store.enabled) shield.publish(State.OFF)
@@ -228,7 +246,6 @@ class ShieldService : VpnService() {
 
         private const val PAUSE_MS = 300_000L
         private const val POLL_MS = 15_000L
-        private const val MTU = 4500 // room for a 4096-byte reply in one packet
 
         fun send(context: Context, action: String): Boolean = try {
             context.startForegroundService(Intent(context, ShieldService::class.java).setAction(action))

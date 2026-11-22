@@ -76,26 +76,30 @@ class Upstream(private val store: Store) {
         // Router and hotel names only exist on the local network, as does a Wi-Fi login page.
         val local = store.lookupMode == LookupMode.NETWORK || !net.validated || isLocal(q.name)
         return if (local) {
-            viaNetwork(net, query, q) ?: if (isLocal(q.name)) null else encrypted(net, query, q)
+            viaNetwork(net, query, q) ?: if (isLocal(q.name)) null else encrypted(net, query, q, evenResting = true)
         } else {
-            encrypted(net, query, q) ?: viaNetwork(net, query, q)
+            encrypted(net, query, q)
+                ?: viaNetwork(net, query, q)
+                // Better to try a server that failed a moment ago than to give no answer at all.
+                ?: encrypted(net, query, q, evenResting = true)
         }
     }
 
     private fun isLocal(name: String) = '.' !in name || LOCAL.any { name.endsWith(it) }
 
-    private fun encrypted(net: Underlying, query: ByteArray, q: Question): ByteArray? {
+    private fun encrypted(net: Underlying, query: ByteArray, q: Question, evenResting: Boolean = false): ByteArray? {
         val deadline = SystemClock.elapsedRealtime() + 2500
         for (server in servers) {
             val now = SystemClock.elapsedRealtime()
             if (now >= deadline) break
-            if (now < server.restUntil) continue
+            if (!evenResting && now < server.restUntil) continue
             val reply = runCatching { post(net.network, server.url, query) }
                 .onFailure { problem("${server.url.host}: $it") }
                 .getOrNull()
                 ?.takeIf { Dns.answers(it, query, q) && Dns.code(it) != REFUSED }
             if (reply != null) {
                 server.failures.set(0)
+                server.restUntil = 0
                 lastRoute = "encrypted (${server.url.host})"
                 return reply
             }

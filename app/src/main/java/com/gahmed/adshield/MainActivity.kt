@@ -30,6 +30,7 @@ class MainActivity : ColumnActivity() {
     private lateinit var blockedMore: TextView
     private lateinit var todo: LinearLayout
     private var shownTodo: List<String>? = null
+    private var shownColor = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -135,36 +136,40 @@ class MainActivity : ColumnActivity() {
             else -> app.state
         }
         val status = statusText(state, app.resumesAt)
-        title.text = status.title
-        detail.text = status.detail
+        title.show(status.title)
+        detail.show(status.detail)
         val color = when (state) {
             State.BLOCKING -> R.color.good
             State.OFF, State.STARTING -> R.color.idle
             State.PRIVATE_DNS, State.NEEDS_PERMISSION -> R.color.problem
             State.OTHER_VPN, State.WAITING, State.PAUSED -> R.color.waiting
         }
-        banner.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(getColor(color))
+        if (color != shownColor) {
+            shownColor = color
+            banner.background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(getColor(color))
+            }
         }
 
-        main.text = when {
+        val mainLabel = when {
             !enabled -> "Turn on"
             state == State.NEEDS_PERMISSION -> "Allow"
             else -> "Turn off"
         }
+        main.show(mainLabel)
         val secondLabel = when (state) {
             State.BLOCKING -> "Pause 5 minutes"
             State.PAUSED, State.WAITING -> "Resume now"
             else -> null
         }
         second.visibility = if (secondLabel == null) View.GONE else View.VISIBLE
-        if (secondLabel != null) second.text = secondLabel
+        if (secondLabel != null) second.show(secondLabel)
 
         val counts = app.stats.counts()
         val number = NumberFormat.getIntegerInstance()
-        blockedToday.text = "${number.format(counts.blocked)} blocked today"
-        blockedMore.text = "out of ${number.format(counts.lookups)} lookups · ${number.format(counts.total)} blocked in total"
+        blockedToday.show("${number.format(counts.blocked)} blocked today")
+        blockedMore.show("out of ${number.format(counts.lookups)} lookups · ${number.format(counts.total)} blocked in total")
 
         refreshTodo()
     }
@@ -217,8 +222,8 @@ class MainActivity : ColumnActivity() {
 
     private fun privateDnsOn(): Boolean {
         val connectivity = systemService<ConnectivityManager>()
-        val active = connectivity.activeNetwork ?: return false
-        return connectivity.getLinkProperties(active)?.privateDnsServerName != null
+        val network = NetworkWatch.realNetwork(connectivity) ?: return false
+        return connectivity.getLinkProperties(network)?.privateDnsServerName != null
     }
 
     @SuppressLint("BatteryLife")

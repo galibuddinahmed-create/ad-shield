@@ -29,7 +29,10 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".LookupsActivity" android:exported="false" />
+        <activity
+            android:name=".LookupsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateHidden" />
         <activity android:name=".SettingsActivity" android:exported="false" />
 
         <!-- specialUse rather than systemExempted: the service keeps running while another app holds
@@ -37,7 +40,16 @@
         <service
             android:name=".ShieldService"
             android:exported="false"
-            android:foregroundServiceType="specialUse"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="On-device DNS ad blocker that waits while another VPN is in use" />
+        </service>
+
+        <!-- Separate from ShieldService so that one restarts after being killed. See TunnelService. -->
+        <service
+            android:name=".TunnelService"
+            android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
@@ -46,9 +58,6 @@
             <meta-data
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
                 android:value="false" />
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="On-device DNS ad blocker that waits while another VPN is in use" />
         </service>
 
         <receiver android:name=".StartReceiver" android:exported="false">

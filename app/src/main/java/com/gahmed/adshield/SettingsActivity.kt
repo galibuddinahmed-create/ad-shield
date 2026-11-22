@@ -77,9 +77,9 @@ class SettingsActivity : ColumnActivity() {
             },
             filters.problem,
         )
-        listInfo.text = lines.joinToString("\n")
+        listInfo.show(lines.joinToString("\n"))
         updateButton.isEnabled = !filters.updating
-        updateButton.text = if (filters.updating) "Updating…" else "Update now"
+        updateButton.show(if (filters.updating) "Updating…" else "Update now")
     }
 
     private fun <T> LinearLayout.choices(

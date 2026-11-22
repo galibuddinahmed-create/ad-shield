@@ -115,12 +115,12 @@ def names(file):
 
 
 def open_app():
-    shell(f"am start -n {APP}/.MainActivity")
+    shell(f"am start -f 0x14000000 -n {APP}/.MainActivity")  # clear top: back to the main screen
     time.sleep(3)
 
 
 def find_on_screen(text):
-    shell("uiautomator dump /sdcard/ui.xml", check=False)
+    shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)  # never read a stale screen
     xml = shell("cat /sdcard/ui.xml", check=False)
     for node in re.findall(r"<node [^>]*>", xml):
         label = re.search(r' text="([^"]*)"', node)
@@ -141,6 +141,8 @@ def tap(text, scrolls=4):
         if 2 <= attempt < scrolls + 2:
             shell("input swipe 500 1600 500 700 300")
         time.sleep(1.5)
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    print(f"      | no '{text}' on screen: {re.findall(r' text=.([^' + chr(34) + ']+)', xml)[:30]}", flush=True)
     return False
 
 
@@ -362,8 +364,16 @@ def killed():
     check("resumes after kill and VPN", becomes("BLOCKING", 70))
 
     since = mark()
-    shell(f"kill -9 $(pidof {APP})", check=False)
-    check("blocks again after being killed", wait_for(lambda: "tunnel up" in since(), 120))
+    time.sleep(5)
+    pid = shell(f"pidof {APP}", check=False).strip()
+    shell(f"kill -9 {pid}", check=False)
+    recovered = wait_for(lambda: "tunnel up" in since(), 120)
+    if not recovered:
+        print("      | killed pid", pid, "now", shell(f"pidof {APP}", check=False).strip(), flush=True)
+        for line in adb("logcat", "-d", "-v", "time", "-s", "ActivityManager:V", "Vpn:V", check=False).splitlines():
+            if APP in line or "estart" in line or "Vpn" in line:
+                print("      > " + line[:300], flush=True)
+    check("blocks again after being killed", recovered)
 
 
 def abandoned():

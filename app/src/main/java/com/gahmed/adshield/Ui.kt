@@ -59,6 +59,14 @@ fun LinearLayout.text(
     return view
 }
 
+/**
+ * Setting the same text again still lays out the screen again. Every second, that costs battery and
+ * stops the screen ever going idle (screen readers and UI tests need it to).
+ */
+fun TextView.show(value: String) {
+    if (text.toString() != value) text = value
+}
+
 fun LinearLayout.button(label: String, top: Int = 8, onClick: () -> Unit): Button {
     val view = Button(context)
     view.text = label
