@@ -35,7 +35,13 @@ class FakeActivity : Activity() {
                     if (command != "claim") startService(Intent(this, FakeVpnService::class.java).setAction(command))
                     say(tag, "prepared")
                 }
-                finish()
+                if (command == "slow") {
+                    // Stays on screen like a real VPN's "Connecting…". In the background, Android 14+
+                    // freezes the process and the delayed connect never runs.
+                    Handler(Looper.getMainLooper()).postDelayed({ finish() }, 45_000)
+                } else {
+                    finish()
+                }
             }
             "disconnect" -> {
                 startService(Intent(this, FakeVpnService::class.java).setAction(command))

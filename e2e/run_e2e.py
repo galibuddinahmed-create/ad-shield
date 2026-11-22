@@ -351,6 +351,20 @@ def slow_vpn():
     check("resumes after the slow VPN", becomes("BLOCKING", 70))
 
 
+def cancelled_at_once():
+    since = mark()
+    fake("connect")
+    fake("disconnect")  # within a second, like tapping Cancel straight away
+    resumed = wait_for(lambda: "tunnel up" in since(), 215, every=3)
+    if not resumed:
+        dump = shell("dumpsys connectivity", check=False)
+        for line in dump.splitlines():
+            if "VPN" in line or "tun" in line:
+                print("      > " + line[:420], flush=True)
+        print("      > " + shell("ip -o link", check=False)[:1500], flush=True)
+    check("resumes after a VPN is cancelled straight away", resumed)
+
+
 def killed():
     fake("connect")
     becomes("OTHER_VPN", 25)
@@ -447,6 +461,7 @@ def main():
     blocking(before)
     for step in (
         private_dns, fallback, encrypted_route, list_update, allow_rule, other_vpn, reconnect_gap, split_tunnel, slow_vpn,
+        cancelled_at_once,
         killed, abandoned, pause_button, dozing, network_change, names_not_saved, update_and_reboot, screens_and_off,
     ):
         print(f"--- {step.__name__}", flush=True)
