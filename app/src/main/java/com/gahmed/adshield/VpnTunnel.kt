@@ -85,14 +85,43 @@ class VpnTunnel(
         thread(name = "adshield-vpn") {
             try {
                 ensureLibboxSetup(context)
-                val prepared = riseup.prepareConfig(location, blockAds = (mode == Mode.ADBLOCK_VPN))
+                val set = riseup.prepareCandidates(location)
                 if (closed) return@thread
-                app.store.vpnLocation = prepared.location
+                app.store.vpnLocation = set.location
                 val cmd = CommandServer(this, this)
                 cmd.start()
                 server = cmd
-                cmd.startOrReloadService(prepared.configJson, OverrideOptions())
-                if (!closed) onConnected(this)
+
+                val blockAds = mode == Mode.ADBLOCK_VPN
+                for (candidate in set.candidates.take(4)) {
+                    if (closed) return@thread
+                    val json = VpnConfig.buildRiseupConfig(
+                        candidate.endpoints,
+                        set.caCertPem,
+                        set.clientCertPem,
+                        set.clientKeyPem,
+                        blockAds,
+                    )
+                    val started = runCatching {
+                        cmd.startOrReloadService(json, OverrideOptions())
+                        true
+                    }.onFailure {
+                        Log.w(TAG, "VPN node ${candidate.ip} failed: ${it.message}")
+                    }.getOrDefault(false)
+
+                    if (started && probeTunnelLive()) {
+                        if (!closed) onConnected(this)
+                        return@thread
+                    }
+                    if (!closed) {
+                        Log.w(TAG, "VPN node ${candidate.ip} passed no traffic, skipping")
+                        Riseup.markBad(candidate.ip)
+                    }
+                }
+                if (!closed) {
+                    close()
+                    onFailed(this, "No responsive server in ${set.location}")
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "VPN failed to start", e)
                 if (!closed) {
@@ -118,6 +147,49 @@ class VpnTunnel(
         if (closed) return
         notifyDefaultInterface()
         runCatching { server?.resetNetwork() }
+    }
+
+    private fun probeTunnelLive(): Boolean {
+        val query = buildHealthQuery()
+        for (attempt in 0 until 5) {
+            if (closed) return false
+            val id = ThreadLocalRandom.current().nextInt(65_536)
+            put16(query, 0, id)
+            val ok = try {
+                DatagramSocket().use { socket ->
+                    socket.soTimeout = 1200
+                    socket.connect(InetAddress.getByName("127.0.0.1"), VpnConfig.LOCAL_DNS_PORT)
+                    socket.send(DatagramPacket(query, query.size))
+                    val reply = DatagramPacket(ByteArray(512), 512)
+                    socket.receive(reply)
+                    reply.length >= 12 && u16(reply.data, 0) == id
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) return true
+            if (attempt < 4 && !closed) {
+                runCatching { Thread.sleep(600) }
+            }
+        }
+        return false
+    }
+
+    private fun buildHealthQuery(): ByteArray {
+        val labels = listOf("connectivitycheck", "gstatic", "com")
+        val len = 12 + labels.sumOf { 1 + it.length } + 1 + 4
+        val out = ByteArray(len)
+        put16(out, 2, 0x0100)
+        put16(out, 4, 1)
+        var i = 12
+        for (label in labels) {
+            out[i++] = label.length.toByte()
+            for (ch in label) out[i++] = ch.code.toByte()
+        }
+        out[i++] = 0
+        put16(out, i, Dns.A)
+        put16(out, i + 2, 1)
+        return out
     }
 
     private fun forwardThroughVpn(query: ByteArray, q: Question): ByteArray? {
@@ -151,6 +223,11 @@ class VpnTunnel(
 
         override fun exchange(ctx: ExchangeContext?, message: ByteArray?) {
             if (ctx == null || message == null) return
+            val q = Dns.question(message)
+            if (q != null && q.type == Dns.AAAA) {
+                ctx.rawSuccess(Dns.reply(message, q, Dns.NOERROR))
+                return
+            }
             val reply = runCatching { vpnResolver.answer(message) }.getOrNull()
             if (reply != null) {
                 ctx.rawSuccess(reply)
@@ -169,6 +246,8 @@ class VpnTunnel(
     }
 
     override fun openTun(options: TunOptions): Int {
+        runCatching { tunFd?.close() }
+        tunFd = null
         val pfd = tunnelService.openVpn(configureIntent, options, app.store.excludedApps)
             ?: error("VpnService.Builder.establish returned null")
         tunFd = pfd

@@ -33,7 +33,8 @@ object VpnConfig {
             |    "servers": [
             |      {"type": "local", "tag": "adshield-dns"}
             |    ],
-            |    "final": "adshield-dns"
+            |    "final": "adshield-dns",
+            |    "strategy": "ipv4_only"
             |  },
             """.trimMargin()
         } else {
@@ -42,33 +43,10 @@ object VpnConfig {
             |    "servers": [
             |      {"type": "udp", "tag": "vpn-dns", "server": "8.8.8.8", "server_port": 53, "detour": "riseup-ovpn"}
             |    ],
-            |    "final": "vpn-dns"
+            |    "final": "vpn-dns",
+            |    "strategy": "ipv4_only"
             |  },
             """.trimMargin()
-        }
-
-        val directDnsInbound = if (blockAds) {
-            """
-            |    ,
-            |    {
-            |      "type": "direct",
-            |      "tag": "vpn-dns-in",
-            |      "listen": "127.0.0.1",
-            |      "listen_port": $LOCAL_DNS_PORT,
-            |      "network": "udp",
-            |      "override_address": "8.8.8.8",
-            |      "override_port": 53
-            |    }
-            """.trimMargin()
-        } else {
-            ""
-        }
-
-        val dnsRouteRule = if (blockAds) {
-            """,
-            |      {"inbound": ["vpn-dns-in"], "outbound": "riseup-ovpn"}"""
-        } else {
-            ""
         }
 
         return """
@@ -82,12 +60,21 @@ object VpnConfig {
         |      "type": "tun",
         |      "tag": "tun-in",
         |      "address": ["$TUN_CIDR"],
-        |      "mtu": 1400,
+        |      "mtu": 1280,
         |      "auto_route": true,
         |      "strict_route": false,
         |      "stack": "gvisor",
         |      "dns_mode": "hijack"
-        |    }$directDnsInbound
+        |    },
+        |    {
+        |      "type": "direct",
+        |      "tag": "vpn-dns-in",
+        |      "listen": "127.0.0.1",
+        |      "listen_port": $LOCAL_DNS_PORT,
+        |      "network": "udp",
+        |      "override_address": "8.8.8.8",
+        |      "override_port": 53
+        |    }
         |  ],
         |  "endpoints": [
         |    {
@@ -116,10 +103,13 @@ object VpnConfig {
         |  ],
         |  "route": {
         |    "rules": [
-        |      {"protocol": "dns", "action": "hijack-dns"}$dnsRouteRule
+        |      {"inbound": ["vpn-dns-in"], "outbound": "riseup-ovpn"},
+        |      {"action": "sniff"},
+        |      {"protocol": "dns", "action": "hijack-dns"},
+        |      {"ip_cidr": ["10.111.222.2/32"], "port": 53, "action": "hijack-dns"}
         |    ],
         |    "final": "riseup-ovpn",
-        |    "auto_detect_interface": false
+        |    "auto_detect_interface": true
         |  }
         |}
         """.trimMargin()

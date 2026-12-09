@@ -432,22 +432,30 @@ class VpnConfigTest {
     @Test
     fun buildsAdblockAndVpnOnlyConfigs() {
         val eps = listOf(
-            VpnEndpoint("51.158.144.32", 1194, "udp"),
             VpnEndpoint("51.15.9.205", 1194, "udp"),
+            VpnEndpoint("51.158.144.31", 1194, "udp"),
         )
         val adblockCfg = VpnConfig.buildRiseupConfig(eps, "CA\nLINE", "CERT\nLINE", "KEY\nLINE", blockAds = true)
         assertTrue("\"type\": \"openvpn-client\"" in adblockCfg)
         assertTrue("\"remote_random\": false" in adblockCfg)
         assertFalse("\"cipher\":" in adblockCfg)
         assertTrue("\"10.111.222.1/30\"" in adblockCfg)
+        assertTrue("\"mtu\": 1280" in adblockCfg)
+        assertTrue("\"strategy\": \"ipv4_only\"" in adblockCfg)
         assertTrue("\"adshield-dns\"" in adblockCfg)
         assertTrue("\"vpn-dns-in\"" in adblockCfg)
+        assertTrue("\"auto_detect_interface\": true" in adblockCfg)
         assertTrue("\"level\": \"error\"" in adblockCfg)
         assertTrue("\"CA\\nLINE\"" in adblockCfg)
-        assertTrue(adblockCfg.indexOf("51.158.144.32") < adblockCfg.indexOf("51.15.9.205"))
+        assertTrue(adblockCfg.indexOf("51.15.9.205") < adblockCfg.indexOf("51.158.144.31"))
+        val dnsInIdx = adblockCfg.indexOf("\"vpn-dns-in\"")
+        val sniffIdx = adblockCfg.indexOf("\"action\": \"sniff\"")
+        val hijackIdx = adblockCfg.indexOf("\"action\": \"hijack-dns\"")
+        assertTrue(dnsInIdx in 0 until sniffIdx && sniffIdx < hijackIdx)
 
         val vpnOnlyCfg = VpnConfig.buildRiseupConfig(eps, "CA", "CERT", "KEY", blockAds = false)
         assertTrue("\"vpn-dns\"" in vpnOnlyCfg)
-        assertFalse("\"vpn-dns-in\"" in vpnOnlyCfg)
+        assertTrue("\"vpn-dns-in\"" in vpnOnlyCfg)
+        assertTrue("\"strategy\": \"ipv4_only\"" in vpnOnlyCfg)
     }
 }

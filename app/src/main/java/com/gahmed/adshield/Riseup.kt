@@ -22,6 +22,15 @@ import java.util.concurrent.TimeUnit
 /** Fetches and caches RiseupVPN's open-source gateways, CA certificate, and ephemeral client cert. */
 class Riseup(private val context: Context) {
     class Prepared(val location: String, val configJson: String)
+    class Candidate(val ip: String, val endpoints: List<VpnEndpoint>)
+    class CandidateSet(
+        val location: String,
+        val caCertPem: String,
+        val clientCertPem: String,
+        val clientKeyPem: String,
+        val candidates: List<Candidate>,
+    )
+
     private class Gateway(val ip: String, val udpPorts: List<Int>, val hasTcp1194: Boolean)
 
     private val dir = File(context.filesDir, "vpn").apply { mkdirs() }
@@ -37,7 +46,14 @@ class Riseup(private val context: Context) {
     }
 
     fun prepareConfig(location: String, blockAds: Boolean): Prepared {
-        val ca = ensureFile(caFile, CA_URL, maxAgeMs = 30 * DAY_MS)
+        val set = prepareCandidates(location)
+        val endpoints = set.candidates.flatMap { it.endpoints }
+        val json = VpnConfig.buildRiseupConfig(endpoints, set.caCertPem, set.clientCertPem, set.clientKeyPem, blockAds)
+        return Prepared(set.location, json)
+    }
+
+    fun prepareCandidates(location: String): CandidateSet {
+        val ca = ensureFile(caFile, CA_URL, maxAgeMs = 30 * DAY_MS).trim()
         val certBundle = ensureFile(certFile, CERT_URL, maxAgeMs = 12 * DAY_MS)
         val gatewaysJson = ensureFile(gatewaysFile, GATEWAYS_URL, maxAgeMs = DAY_MS)
 
@@ -51,15 +67,17 @@ class Riseup(private val context: Context) {
         }
         val gateways = byLocation[chosenLocation]
             ?: throw IllegalStateException("No endpoints for $chosenLocation")
-        val sorted = sortFastest(gateways)
-        val endpoints = buildList {
-            for (gw in sorted) {
+        val healthy = gateways.filterNot { isBad(it.ip) }
+        val bad = gateways.filter { isBad(it.ip) }
+        val ordered = sortFastest(healthy) + bad
+        val candidates = ordered.map { gw ->
+            val eps = buildList {
                 for (p in gw.udpPorts) add(VpnEndpoint(gw.ip, p, "udp"))
                 if (gw.hasTcp1194) add(VpnEndpoint(gw.ip, 1194, "tcp"))
             }
+            Candidate(gw.ip, eps)
         }
-        val json = VpnConfig.buildRiseupConfig(endpoints, ca.trim(), certPem, keyPem, blockAds)
-        return Prepared(chosenLocation, json)
+        return CandidateSet(chosenLocation, ca, certPem, keyPem, candidates)
     }
 
     private fun sortFastest(gateways: List<Gateway>): List<Gateway> {
@@ -183,9 +201,22 @@ class Riseup(private val context: Context) {
     companion object {
         val DEFAULT_LOCATIONS = listOf("Amsterdam", "Paris", "Montreal", "Miami")
         private val RANDOM = SecureRandom()
+        private val badUntil = ConcurrentHashMap<String, Long>()
+        private const val BAD_HOLD_MS = 30 * 60_000L
         private const val DAY_MS = 86_400_000L
         private const val CA_URL = "https://black.riseup.net/ca.crt"
         private const val CERT_URL = "https://api.black.riseup.net/3/cert"
         private const val GATEWAYS_URL = "https://api.black.riseup.net/3/config/eip-service.json"
+
+        fun markBad(ip: String) {
+            badUntil[ip] = SystemClock.elapsedRealtime() + BAD_HOLD_MS
+        }
+
+        private fun isBad(ip: String): Boolean {
+            val until = badUntil[ip] ?: return false
+            if (SystemClock.elapsedRealtime() < until) return true
+            badUntil.remove(ip)
+            return false
+        }
     }
 }
