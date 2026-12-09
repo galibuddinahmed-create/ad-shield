@@ -97,8 +97,7 @@ object VpnConfig {
         |      "servers": [
         |        $serversJson
         |      ],
-        |      "remote_random": true,
-        |      "cipher": "AES-256-GCM",
+        |      "remote_random": false,
         |      "data_ciphers": ["AES-256-GCM"],
         |      "auth": "SHA512",
         |      "route_no_pull": true,

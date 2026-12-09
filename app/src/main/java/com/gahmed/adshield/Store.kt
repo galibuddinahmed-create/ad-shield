@@ -53,7 +53,7 @@ class Store(context: Context) {
         set(value) = prefs.edit().putString("mode", value.name).apply()
 
     var vpnLocation: String
-        get() = prefs.getString("vpn_location", null) ?: "Paris"
+        get() = prefs.getString("vpn_location", null) ?: "Amsterdam"
         set(value) = prefs.edit().putString("vpn_location", value).apply()
 
     var themeMode: ThemeMode

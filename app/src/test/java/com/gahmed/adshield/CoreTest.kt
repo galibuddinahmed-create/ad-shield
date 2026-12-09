@@ -431,14 +431,20 @@ class VpnConfigTest {
 
     @Test
     fun buildsAdblockAndVpnOnlyConfigs() {
-        val eps = listOf(VpnEndpoint("51.15.9.205", 1194, "udp"))
+        val eps = listOf(
+            VpnEndpoint("51.158.144.32", 1194, "udp"),
+            VpnEndpoint("51.15.9.205", 1194, "udp"),
+        )
         val adblockCfg = VpnConfig.buildRiseupConfig(eps, "CA\nLINE", "CERT\nLINE", "KEY\nLINE", blockAds = true)
         assertTrue("\"type\": \"openvpn-client\"" in adblockCfg)
+        assertTrue("\"remote_random\": false" in adblockCfg)
+        assertFalse("\"cipher\":" in adblockCfg)
         assertTrue("\"10.111.222.1/30\"" in adblockCfg)
         assertTrue("\"adshield-dns\"" in adblockCfg)
         assertTrue("\"vpn-dns-in\"" in adblockCfg)
         assertTrue("\"level\": \"error\"" in adblockCfg)
         assertTrue("\"CA\\nLINE\"" in adblockCfg)
+        assertTrue(adblockCfg.indexOf("51.158.144.32") < adblockCfg.indexOf("51.15.9.205"))
 
         val vpnOnlyCfg = VpnConfig.buildRiseupConfig(eps, "CA", "CERT", "KEY", blockAds = false)
         assertTrue("\"vpn-dns\"" in vpnOnlyCfg)
