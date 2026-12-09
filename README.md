@@ -26,7 +26,11 @@ Android's small VPN key icon can't be hidden.
 
 ## When an app stops working
 
-Open the app, then Ad Shield → **What was blocked** → tap the top red name → **Always allow**.
+Open the app, then Ad Shield → **What was blocked** → tap the top red name → **Always allow** (or allow the parent domain). For apps that don't like DNS blocking at all, go to **Settings → Excluded apps** and check the app.
+
+## Quick Settings tile & extra lists
+
+You can add **Ad Shield** to your phone's Quick Settings shade to pause or resume in one tap (even with the notification hidden). Under **Settings → Extra protection**, you can also turn on Xiaomi tracker blocking and HaGeZi's malware/scam list.
 
 ## What it can't block
 

@@ -3,11 +3,13 @@ package com.gahmed.adshield
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.text.format.DateUtils
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -23,48 +25,91 @@ class SettingsActivity : ColumnActivity() {
     private lateinit var notificationButton: Button
     private lateinit var listInfo: TextView
     private lateinit var updateButton: Button
+    private lateinit var excludedInfo: TextView
     private lateinit var myRules: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val column = buildColumn()
-        column.text("Settings", 24f, bold = true)
+        column.topBar("Settings") { finish() }
 
-        column.text("Notification", 18f, bold = true, top = 18)
-        notificationState = column.text(bold = true, top = 4)
-        notificationInfo = column.text(size = 14f, color = R.color.ink_secondary, top = 4)
-        notificationButton = column.button("Hide notification") {
+        val noticeCard = column.card(top = 8)
+        noticeCard.text("Notification", 18f, bold = true)
+        notificationState = noticeCard.text(bold = true, top = 4)
+        notificationInfo = noticeCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
+        notificationButton = noticeCard.button("Hide notification", top = 10) {
             if (!Notices.openSwitch(this)) {
                 toast("Open your phone's Settings → Apps → Ad Shield → Notifications → Blocking status.")
             }
         }
 
-        column.text("How much to block", 18f, bold = true, top = 18)
-        column.choices(Strength.entries, app.store.strength, { it.title }, { it.detail }) {
+        val listCard = column.card()
+        listCard.text("Blocklists", 18f, bold = true)
+        listInfo = listCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
+        updateButton = listCard.button("Update now", top = 10) { app.filters.updateNow() }
+
+        val strengthCard = column.card()
+        strengthCard.text("How much to block", 18f, bold = true)
+        strengthCard.choices(Strength.entries, app.store.strength, { it.title }, { it.detail }) {
             app.store.strength = it
             app.filters.strengthChanged()
         }
 
-        column.text("Lookups that aren't blocked", 18f, bold = true, top = 18)
-        column.choices(LookupMode.entries, app.store.lookupMode, { it.title }, { it.detail }) {
+        val extraCard = column.card()
+        extraCard.text("Extra protection", 18f, bold = true)
+        extraCard.toggle(
+            "Xiaomi trackers",
+            "Blocks MIUI / HyperOS telemetry while keeping system updates and push working.",
+            app.store.blockXiaomi,
+        ) {
+            app.store.blockXiaomi = it
+            app.filters.listsChanged()
+        }
+        extraCard.toggle(
+            "Malware & scams (HaGeZi TIF)",
+            "Blocks known phishing, scam, and malware domains.",
+            app.store.blockThreats,
+        ) {
+            app.store.blockThreats = it
+            app.filters.listsChanged()
+        }
+
+        val lookupCard = column.card()
+        lookupCard.text("Lookups that aren't blocked", 18f, bold = true)
+        lookupCard.choices(LookupMode.entries, app.store.lookupMode, { it.title }, { it.detail }) {
             app.store.lookupMode = it
             app.resolver.clear()
         }
+        lookupCard.toggle(
+            "Use faster DNS-over-TLS",
+            "Reuses encrypted port-853 connections and falls back to HTTPS when needed.",
+            app.store.useDot,
+        ) {
+            app.store.useDot = it
+            app.resolver.clear()
+        }
 
-        column.text("Blocklists", 18f, bold = true, top = 18)
-        listInfo = column.text(size = 14f, color = R.color.ink_secondary, top = 4)
-        updateButton = column.button("Update now") { app.filters.updateNow() }
+        val appsCard = column.card()
+        appsCard.text("Excluded apps", 18f, bold = true)
+        excludedInfo = appsCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
+        appsCard.button("Choose excluded apps", top = 10) {
+            startActivity(Intent(this, ExcludedAppsActivity::class.java))
+        }
 
-        column.text("My rules", 18f, bold = true, top = 18)
-        column.button("Add a site to block") { addRule(allow = false) }
-        column.button("Add a site to allow", top = 0) { addRule(allow = true) }
+        val rulesCard = column.card()
+        rulesCard.text("My rules", 18f, bold = true)
+        rulesCard.button("Add a site to block", top = 10) { addRule(allow = false) }
+        rulesCard.button("Add a site to allow", top = 8) { addRule(allow = true) }
+        rulesCard.button("Copy rules", top = 8) { copyRules() }
+        rulesCard.button("Paste rules", top = 8) { pasteRules() }
         myRules = LinearLayout(this)
         myRules.orientation = LinearLayout.VERTICAL
-        column.addView(myRules)
+        rulesCard.addView(myRules)
 
-        column.text("Help", 18f, bold = true, top = 18)
-        column.button("Copy report") { copyReport() }
-        column.text("The report has settings and counts, no site names.", 13f, color = R.color.ink_secondary)
+        val helpCard = column.card()
+        helpCard.text("Help", 18f, bold = true)
+        helpCard.button("Copy report", top = 10) { copyReport() }
+        helpCard.text("The report has settings and counts, no site names.", 13f, color = R.color.ink_secondary, top = 6)
         column.text(
             "Blocklists: HaGeZi DNS Blocklists and AdGuard DNS filter, both under the GPL-3.0 licence.",
             13f, color = R.color.ink_secondary, top = 18,
@@ -81,7 +126,7 @@ class SettingsActivity : ColumnActivity() {
         val filters = app.filters
         val updated = filters.updatedAt()
         val lines = listOfNotNull(
-            app.store.strength.sources.joinToString(" + ") { it.title },
+            app.store.activeSources().joinToString(" + ") { it.title },
             "${NumberFormat.getIntegerInstance().format(filters.ruleCount)} rules, stored on this phone",
             if (updated > 0) {
                 "Updated ${DateUtils.getRelativeTimeSpanString(updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
@@ -93,6 +138,15 @@ class SettingsActivity : ColumnActivity() {
         listInfo.show(lines.joinToString("\n"))
         updateButton.isEnabled = !filters.updating
         updateButton.show(if (filters.updating) "Updating…" else "Update now")
+
+        val excludedCount = app.store.excludedApps.size
+        excludedInfo.show(
+            if (excludedCount == 0) {
+                "All apps are protected."
+            } else {
+                "$excludedCount app${if (excludedCount == 1) "" else "s"} bypass ad blocking."
+            }
+        )
     }
 
     private fun refreshNotification() {
@@ -130,12 +184,23 @@ class SettingsActivity : ColumnActivity() {
             val radio = RadioButton(context)
             radio.id = index + 1
             radio.text = "${title(option)}\n${detail(option)}"
+            radio.setTextColor(context.getColor(R.color.ink))
             radio.setPadding(0, context.dp(6), 0, context.dp(6))
             group.addView(radio)
         }
         group.check(options.indexOf(selected) + 1)
         group.setOnCheckedChangeListener { _, id -> options.getOrNull(id - 1)?.let(picked) }
         addView(group)
+    }
+
+    private fun LinearLayout.toggle(title: String, detail: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+        val box = CheckBox(context)
+        box.text = "$title\n$detail"
+        box.isChecked = checked
+        box.setTextColor(context.getColor(R.color.ink))
+        box.setPadding(0, context.dp(8), 0, context.dp(4))
+        box.setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
+        addView(box)
     }
 
     private fun addRule(allow: Boolean) {
@@ -146,12 +211,47 @@ class SettingsActivity : ColumnActivity() {
             .setTitle(if (allow) "Always allow" else "Always block")
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
-                val name = input.text.toString().trim().lowercase()
-                    .substringAfter("://").substringBefore('/').substringBefore(':').removePrefix("www.")
+                val raw = input.text.toString().trim().lowercase()
+                val hadScheme = "://" in raw
+                var name = raw.substringAfter("://").substringBefore('/').substringBefore(':').trimEnd('.')
+                if (hadScheme) name = name.removePrefix("www.")
                 if (RuleList.isDomain(name)) {
                     saveRule(name, allow)
                 } else {
                     toast("Type an address like example.com")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun copyRules() {
+        val exported = app.store.exportRules()
+        if (exported.isEmpty()) {
+            toast("No custom rules to copy.")
+            return
+        }
+        systemService<ClipboardManager>().setPrimaryClip(ClipData.newPlainText("Ad Shield rules", exported))
+        toast("Copied ${app.store.allowed.size + app.store.blocked.size} rules.")
+    }
+
+    private fun pasteRules() {
+        val input = EditText(this)
+        input.hint = "+allowed.example.com\n-blocked.example.com"
+        input.minLines = 4
+        val clip = systemService<ClipboardManager>().primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (!clip.isNullOrBlank()) input.setText(clip)
+        AlertDialog.Builder(this)
+            .setTitle("Paste rules")
+            .setView(input)
+            .setPositiveButton("Import") { _, _ ->
+                val count = app.store.importRules(input.text.toString())
+                if (count > 0) {
+                    app.filters.rulesChanged()
+                    rebuildRules()
+                    toast("Imported $count rule${if (count == 1) "" else "s"}.")
+                } else {
+                    toast("No valid +domain or -domain lines found.")
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -170,7 +270,7 @@ class SettingsActivity : ColumnActivity() {
         if (rules.isEmpty()) myRules.text("None yet.", 14f, color = R.color.ink_secondary, top = 8)
         for ((name, allow) in rules.sortedBy { it.first }) {
             myRules.text("${if (allow) "Allowed" else "Blocked"}: $name", 15f, top = 10)
-            myRules.button("Remove", top = 0) { saveRule(name, null) }
+            myRules.button("Remove", top = 6) { saveRule(name, null) }
         }
     }
 
@@ -184,8 +284,9 @@ class SettingsActivity : ColumnActivity() {
             "other VPN seen now=${NetworkWatch.otherVpnActive(this)} before=${app.store.sawOtherVpn}",
             "hold until=${Date(app.store.holdUntil)} paused until=${Date(app.store.pausedUntil)}",
             "network validated=${underlying?.validated} dns servers=${underlying?.servers?.size} private dns on=${underlying?.privateDns != null}",
-            "lookups=${app.store.lookupMode} last route=${app.upstream.lastRoute} last problem=${app.upstream.lastProblem}",
-            "strength=${app.store.strength} rules=${app.filters.ruleCount} updated=${Date(app.filters.updatedAt())}",
+            "lookups=${app.store.lookupMode} dot=${app.store.useDot} last route=${app.upstream.lastRoute} last problem=${app.upstream.lastProblem}",
+            "strength=${app.store.strength} xiaomi=${app.store.blockXiaomi} threat=${app.store.blockThreats} excluded=${app.store.excludedApps.size}",
+            "rules=${app.filters.ruleCount} updated=${Date(app.filters.updatedAt())}",
             "list problem=${app.filters.problem}",
             "today lookups=${counts.lookups} blocked=${counts.blocked}",
             "notification hidden=${Notices.hidden(this)} can alert=${Notices.canAlert(this)}",

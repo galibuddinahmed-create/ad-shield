@@ -25,10 +25,11 @@ Same signing key and secrets as the owner's other apps; never regenerate the key
 
 - `ShieldService` (plain foreground service) is the brain. `TunnelService` (VpnService) only opens the
   tunnel, which routes just a pretend DNS server, 10.111.222.2, into `Tunnel`. All other traffic
-  bypasses the app.
-- `Tunnel` → `core/Resolver` → `core/Policy` (my rules → never-block names → lists) → `Upstream`.
+  bypasses the app (and any apps chosen in `ExcludedAppsActivity` via `addDisallowedApplication`).
+- `Tunnel` → `core/Resolver` (with CNAME-block caching & in-flight coalescing) → `core/Policy` (my rules → never-block names → lists) → `Upstream` (DoT port 853 with pooled TLS sockets → DoH → network DNS, unless Strict encrypted).
 - `core/Handover` decides when the VPN slot may be taken. `NetworkWatch` spots other VPNs.
-- `Filters` holds the lists as sorted hashes (`core/RuleList`) and updates them.
+- `Filters` holds the lists as sorted hashes (`core/RuleList`) and updates them (`pro`, `proplus`, `adguard`, optional `xiaomi` & `threat`).
+- `ShieldTileService` provides a Quick Settings tile to toggle/pause/resume.
 
 ## Rules that must hold
 

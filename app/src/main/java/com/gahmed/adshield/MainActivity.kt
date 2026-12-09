@@ -3,6 +3,7 @@ package com.gahmed.adshield
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,11 +27,15 @@ class MainActivity : ColumnActivity() {
     private lateinit var detail: TextView
     private lateinit var main: Button
     private lateinit var second: Button
+    private lateinit var pauseLonger: Button
     private lateinit var blockedToday: TextView
     private lateinit var blockedMore: TextView
     private lateinit var todo: LinearLayout
     private var shownTodo: List<String>? = null
     private var shownColor = 0
+    private var shownMainPrimary: Boolean? = null
+
+    override val pollIntervalMs: Long = 2000L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,18 +51,29 @@ class MainActivity : ColumnActivity() {
         title = banner.text(size = 21f, bold = true, color = R.color.on_status)
         detail = banner.text(size = 15f, color = R.color.on_status, top = 4)
 
-        main = column.button("Turn on", top = 12) { mainTapped() }
-        second = column.button("Pause 5 minutes", top = 4) { secondTapped() }
+        main = column.button("Turn on", top = 12, primary = true) { mainTapped() }
+        second = column.button("Pause 5 minutes", top = 8) { secondTapped() }
+        second.setOnLongClickListener {
+            if (app.state == State.BLOCKING) {
+                pickPauseDuration()
+                true
+            } else {
+                false
+            }
+        }
+        pauseLonger = column.button("Pause longer…", top = 8) { pickPauseDuration() }
+        pauseLonger.visibility = View.GONE
 
-        blockedToday = column.text(size = 30f, bold = true, top = 18)
-        blockedMore = column.text(size = 14f, color = R.color.ink_secondary)
+        val statsCard = column.card(top = 16)
+        blockedToday = statsCard.text(size = 28f, bold = true)
+        blockedMore = statsCard.text(size = 14f, color = R.color.ink_secondary, top = 2)
 
         todo = LinearLayout(this)
         todo.orientation = LinearLayout.VERTICAL
         column.addView(todo)
 
-        column.button("What was blocked", top = 20) { startActivity(Intent(this, LookupsActivity::class.java)) }
-        column.button("Settings", top = 4) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        column.button("What was blocked", top = 16) { startActivity(Intent(this, LookupsActivity::class.java)) }
+        column.button("Settings", top = 8) { startActivity(Intent(this, SettingsActivity::class.java)) }
         column.text(
             "If an app stops working, open it, then come back to What was blocked, tap the top red name and choose Always allow. " +
                 "Ads inside YouTube, Instagram, Facebook and TikTok can't be blocked this way.",
@@ -128,6 +144,18 @@ class MainActivity : ColumnActivity() {
         ShieldService.send(this, if (blocking) ShieldService.ACTION_PAUSE else ShieldService.ACTION_RESUME)
     }
 
+    private fun pickPauseDuration() {
+        val options = arrayOf("5 minutes", "15 minutes", "1 hour")
+        val durations = longArrayOf(300_000L, 900_000L, 3_600_000L)
+        AlertDialog.Builder(this)
+            .setTitle("Pause blocking for")
+            .setItems(options) { _, which ->
+                ShieldService.pause(this, durations[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     override fun refresh() {
         val enabled = app.store.enabled
         val state = when {
@@ -157,6 +185,11 @@ class MainActivity : ColumnActivity() {
             state == State.NEEDS_PERMISSION -> "Allow"
             else -> "Turn off"
         }
+        val mainPrimary = !enabled || state == State.NEEDS_PERMISSION
+        if (shownMainPrimary != mainPrimary) {
+            shownMainPrimary = mainPrimary
+            main.style(mainPrimary)
+        }
         main.show(mainLabel)
         val secondLabel = when (state) {
             State.BLOCKING -> "Pause 5 minutes"
@@ -165,6 +198,7 @@ class MainActivity : ColumnActivity() {
         }
         second.visibility = if (secondLabel == null) View.GONE else View.VISIBLE
         if (secondLabel != null) second.show(secondLabel)
+        pauseLonger.visibility = if (state == State.PAUSED) View.VISIBLE else View.GONE
 
         val counts = app.stats.counts()
         val number = NumberFormat.getIntegerInstance()
@@ -207,12 +241,13 @@ class MainActivity : ColumnActivity() {
         shownTodo = keys
         todo.removeAllViews()
         if (items.isEmpty()) return
-        todo.text("To do", 18f, bold = true, top = 20)
+        val box = todo.card(top = 16)
+        box.text("To do", 18f, bold = true)
         for (item in items) {
-            todo.text(item.text, 15f, top = 10)
-            todo.button(item.button, top = 4, onClick = item.action)
+            box.text(item.text, 15f, top = 10)
+            box.button(item.button, top = 8, onClick = item.action)
             item.done?.let { done ->
-                todo.button("I've done this", top = 0) {
+                box.button("I've done this", top = 8) {
                     done()
                     refresh()
                 }

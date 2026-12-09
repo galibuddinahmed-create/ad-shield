@@ -1,6 +1,7 @@
 package com.gahmed.adshield
 
 import android.content.Context
+import com.gahmed.adshield.core.RuleList
 import java.time.LocalDate
 
 class Store(context: Context) {
@@ -35,6 +36,32 @@ class Store(context: Context) {
         get() = prefs.getBoolean("autostart_done", false)
         set(value) = prefs.edit().putBoolean("autostart_done", value).apply()
 
+    var blockXiaomi: Boolean
+        get() = prefs.getBoolean("block_xiaomi", false)
+        set(value) = prefs.edit().putBoolean("block_xiaomi", value).apply()
+
+    var blockThreats: Boolean
+        get() = prefs.getBoolean("block_threats", false)
+        set(value) = prefs.edit().putBoolean("block_threats", value).apply()
+
+    var useDot: Boolean
+        get() = prefs.getBoolean("use_dot", true)
+        set(value) = prefs.edit().putBoolean("use_dot", value).apply()
+
+    val excludedApps: Set<String> get() = prefs.getStringSet("excluded_apps", null)?.toSet() ?: emptySet()
+
+    fun setExcludedApp(pkg: String, excluded: Boolean) {
+        prefs.edit()
+            .putStringSet("excluded_apps", if (excluded) excludedApps + pkg else excludedApps - pkg)
+            .apply()
+    }
+
+    fun activeSources(): List<ListSource> = buildList {
+        addAll(strength.sources)
+        if (blockXiaomi) add(ListSource.XIAOMI)
+        if (blockThreats) add(ListSource.THREAT)
+    }
+
     val allowed: Set<String> get() = prefs.getStringSet("allowed", null)?.toSet() ?: emptySet()
     val blocked: Set<String> get() = prefs.getStringSet("blocked", null)?.toSet() ?: emptySet()
 
@@ -45,9 +72,44 @@ class Store(context: Context) {
             .putStringSet("blocked", if (allow == false) blocked + name else blocked - name)
             .apply()
     }
+
+    fun exportRules(): String = (allowed.sorted().map { "+$it" } + blocked.sorted().map { "-$it" }).joinToString("\n")
+
+    fun importRules(text: String): Int {
+        val nextAllowed = allowed.toMutableSet()
+        val nextBlocked = blocked.toMutableSet()
+        var imported = 0
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.length < 2) continue
+            val allow = when (line[0]) {
+                '+' -> true
+                '-' -> false
+                else -> continue
+            }
+            val domain = line.substring(1).trim().lowercase()
+                .substringAfter("://").substringBefore('/').substringBefore(':').trimEnd('.')
+            if (!RuleList.isDomain(domain)) continue
+            if (allow) {
+                nextAllowed.add(domain)
+                nextBlocked.remove(domain)
+            } else {
+                nextBlocked.add(domain)
+                nextAllowed.remove(domain)
+            }
+            imported++
+        }
+        if (imported > 0) {
+            prefs.edit()
+                .putStringSet("allowed", nextAllowed)
+                .putStringSet("blocked", nextBlocked)
+                .apply()
+        }
+        return imported
+    }
 }
 
-data class Lookup(val name: String, val blocked: Boolean, val at: Long, val times: Int)
+data class Lookup(val name: String, val blocked: Boolean, val at: Long, val times: Int, val reason: String? = null)
 
 /** Counts are saved. Names stay in memory only and are never written to the phone's storage. */
 class Stats(context: Context) {
@@ -66,7 +128,7 @@ class Stats(context: Context) {
     class Counts(val lookups: Long, val blocked: Long, val total: Long)
 
     @Synchronized
-    fun record(name: String, wasBlocked: Boolean) {
+    fun record(name: String, wasBlocked: Boolean, reason: String? = null) {
         rollOver()
         lookups++
         if (wasBlocked) {
@@ -74,7 +136,7 @@ class Stats(context: Context) {
             total++
         }
         val now = System.currentTimeMillis()
-        names[name] = Lookup(name, wasBlocked, now, (names[name]?.times ?: 0) + 1)
+        names[name] = Lookup(name, wasBlocked, now, (names[name]?.times ?: 0) + 1, reason)
         if (now - savedAt > 30_000) save()
     }
 

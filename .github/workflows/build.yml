@@ -75,7 +75,7 @@ jobs:
             echo "::error::The APK asks for a permission it must not have."
             exit 1
           fi
-          for list in pro proplus adguard; do
+          for list in pro proplus adguard xiaomi threat; do
             unzip -l "$APK" | grep -q "assets/lists/$list.list" || { echo "::error::$list is missing from the APK."; exit 1; }
           done
           ls -l "$APK"

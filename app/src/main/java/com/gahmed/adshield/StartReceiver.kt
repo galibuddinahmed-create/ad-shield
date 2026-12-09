@@ -10,7 +10,7 @@ class StartReceiver : BroadcastReceiver() {
         if (!context.app.store.enabled) return
         val action = when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> ShieldService.ACTION_BOOT
-            Intent.ACTION_MY_PACKAGE_REPLACED -> ShieldService.ACTION_CHECK
+            Intent.ACTION_MY_PACKAGE_REPLACED, ShieldService.ACTION_WAKE -> ShieldService.ACTION_CHECK
             else -> return
         }
         ShieldService.send(context, action)

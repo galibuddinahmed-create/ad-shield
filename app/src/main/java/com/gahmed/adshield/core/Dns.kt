@@ -16,7 +16,7 @@ object Dns {
     const val BLOCK_TTL = 10
     private const val HEADER = 12
 
-    private class Record(val type: Int, val ttl: Long, val data: Int, val end: Int)
+    private class Record(val type: Int, val ttl: Long, val ttlOffset: Int, val data: Int, val end: Int)
 
     fun question(m: ByteArray): Question? {
         if (m.size < HEADER + 5 || u16(m, 4) != 1) return null
@@ -82,11 +82,20 @@ object Dns {
     }
 
     /** The reply with this query's id and spelling of the name (some clients randomise the case). */
-    fun forQuery(m: ByteArray, query: ByteArray, q: Question): ByteArray {
+    fun forQuery(m: ByteArray, query: ByteArray, q: Question, elapsedSeconds: Long = 0): ByteArray {
         val out = m.copyOf()
         out[0] = query[0]
         out[1] = query[1]
         query.copyInto(out, HEADER, HEADER, q.end)
+        if (elapsedSeconds > 0) {
+            val count = u16(out, 6) + u16(out, 8)
+            for (rec in records(out, q, count)) {
+                if (rec.type == OPT) continue
+                val ttl = (rec.ttl - elapsedSeconds).coerceAtLeast(1L)
+                put16(out, rec.ttlOffset, (ttl ushr 16).toInt() and 0xFFFF)
+                put16(out, rec.ttlOffset + 2, ttl.toInt() and 0xFFFF)
+            }
+        }
         return out
     }
 
@@ -103,12 +112,13 @@ object Dns {
      */
     fun fit(m: ByteArray, q: Question, limit: Int): ByteArray {
         if (m.size <= limit) return m
-        val kept = records(m, q, u16(m, 6)).takeWhile { it.end <= limit }
+        val answerCount = u16(m, 6)
+        val kept = records(m, q, answerCount).takeWhile { it.end <= limit }
         val out = m.copyOf(kept.lastOrNull()?.end ?: q.end)
         put16(out, 6, kept.size)
         put16(out, 8, 0)
         put16(out, 10, 0)
-        if (kept.isEmpty()) out[3] = (0x80 or SERVFAIL).toByte()
+        if (answerCount > 0 && kept.isEmpty()) out[3] = (0x80 or SERVFAIL).toByte()
         return out
     }
 
@@ -121,7 +131,7 @@ object Dns {
             val ttl = (u16(m, i + 4).toLong() shl 16) or u16(m, i + 6).toLong()
             val end = i + 10 + u16(m, i + 8)
             if (end > m.size) break
-            out += Record(u16(m, i), ttl, i + 10, end)
+            out += Record(u16(m, i), ttl, i + 4, i + 10, end)
             i = end
         }
         return out

@@ -3,10 +3,14 @@ package com.gahmed.adshield
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -67,10 +71,29 @@ fun TextView.show(value: String) {
     if (text.toString() != value) text = value
 }
 
-fun LinearLayout.button(label: String, top: Int = 8, onClick: () -> Unit): Button {
+fun Button.style(primary: Boolean) {
+    val shape = GradientDrawable().apply {
+        cornerRadius = context.dp(12).toFloat()
+        if (primary) {
+            setColor(context.getColor(R.color.brand))
+        } else {
+            setColor(context.getColor(R.color.button_secondary))
+            setStroke(context.dp(1), context.getColor(R.color.outline))
+        }
+    }
+    background = RippleDrawable(ColorStateList.valueOf(context.getColor(R.color.ripple)), shape, shape)
+    setTextColor(context.getColor(if (primary) R.color.on_status else R.color.ink))
+    typeface = if (primary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+}
+
+fun LinearLayout.button(label: String, top: Int = 8, primary: Boolean = false, onClick: () -> Unit): Button {
     val view = Button(context)
     view.text = label
     view.isAllCaps = false
+    view.stateListAnimator = null
+    view.minHeight = context.dp(46)
+    view.setPadding(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
+    view.style(primary)
     view.setOnClickListener { onClick() }
     val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     params.topMargin = context.dp(top)
@@ -78,13 +101,59 @@ fun LinearLayout.button(label: String, top: Int = 8, onClick: () -> Unit): Butto
     return view
 }
 
-/** A scrolling screen built in code, refreshed every second while it shows. */
+fun LinearLayout.card(top: Int = 14): LinearLayout {
+    val box = LinearLayout(context)
+    box.orientation = LinearLayout.VERTICAL
+    box.setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
+    box.background = GradientDrawable().apply {
+        cornerRadius = context.dp(14).toFloat()
+        setColor(context.getColor(R.color.surface))
+        setStroke(context.dp(1), context.getColor(R.color.outline))
+    }
+    val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    params.topMargin = context.dp(top)
+    addView(box, params)
+    return box
+}
+
+fun LinearLayout.topBar(title: String, onBack: () -> Unit) {
+    val row = LinearLayout(context)
+    row.orientation = LinearLayout.HORIZONTAL
+    row.gravity = Gravity.CENTER_VERTICAL
+    row.setPadding(0, 0, 0, context.dp(6))
+
+    val back = Button(context)
+    back.text = "←"
+    back.textSize = 18f
+    back.isAllCaps = false
+    back.stateListAnimator = null
+    back.style(primary = false)
+    back.setPadding(0, 0, 0, 0)
+    back.setOnClickListener { onBack() }
+    val backParams = LinearLayout.LayoutParams(context.dp(44), context.dp(40))
+    backParams.marginEnd = context.dp(12)
+    row.addView(back, backParams)
+
+    val heading = TextView(context)
+    heading.text = title
+    heading.textSize = 24f
+    heading.typeface = Typeface.DEFAULT_BOLD
+    heading.setTextColor(context.getColor(R.color.ink))
+    row.addView(heading)
+
+    addView(row)
+}
+
+/** A scrolling screen built in code, refreshed on state changes and optional polling. */
 abstract class ColumnActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val listener = { refresh() }
+    protected open val pollIntervalMs: Long = 0L
+
     private val tick = object : Runnable {
         override fun run() {
             refresh()
-            handler.postDelayed(this, 1000)
+            if (pollIntervalMs > 0L) handler.postDelayed(this, pollIntervalMs)
         }
     }
 
@@ -104,11 +173,13 @@ abstract class ColumnActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        app.addListener(listener)
         handler.removeCallbacks(tick)
         tick.run()
     }
 
     override fun onPause() {
+        app.removeListener(listener)
         handler.removeCallbacks(tick)
         super.onPause()
     }

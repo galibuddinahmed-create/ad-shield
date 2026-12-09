@@ -24,6 +24,22 @@ enum class ListSource(val id: String, val title: String, val minimum: Int, val u
             "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
             "https://raw.githubusercontent.com/AdguardTeam/HostlistsRegistry/main/assets/filter_1.txt",
         ),
+    ),
+    XIAOMI(
+        "xiaomi", "Xiaomi trackers", 100,
+        listOf(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.xiaomi-onlydomains.txt",
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
+            "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/native.xiaomi-onlydomains.txt",
+        ),
+    ),
+    THREAT(
+        "threat", "Malware & scams (HaGeZi TIF)", 30_000,
+        listOf(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.mini-onlydomains.txt",
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt",
+            "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/tif.mini-onlydomains.txt",
+        ),
     );
 
     val asset get() = "lists/$id.list"
@@ -42,6 +58,10 @@ enum class LookupMode(val title: String, val detail: String) {
     ENCRYPTED(
         "Encrypted (recommended)",
         "Allowed lookups are hidden from your internet provider. If that fails or gets limited, your provider's DNS takes over by itself.",
+    ),
+    ENCRYPTED_ONLY(
+        "Strict encrypted",
+        "Never falls back to your internet provider's DNS (except for local Wi-Fi login pages). Lookups may fail if encrypted servers are blocked.",
     ),
     NETWORK("My internet provider's DNS", "No other company involved, but your provider sees which sites you look up."),
 }

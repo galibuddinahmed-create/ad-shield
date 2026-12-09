@@ -41,4 +41,15 @@ class ListsTest {
 
     @Test
     fun strong() = check(Strength.STRONG, 0.94, setOf("www.googleadservices.com"))
+
+    @Test
+    fun extraLists() {
+        val mustWork = names("must-work.txt")
+        for (source in listOf(ListSource.XIAOMI, ListSource.THREAT)) {
+            val loaded = list(source)
+            assertTrue("${source.id} too small: ${loaded.size}", loaded.size >= source.minimum)
+            val broken = mustWork.filter { loaded.blocks(it) }
+            assertTrue("${source.id} breaks $broken", broken.isEmpty())
+        }
+    }
 }

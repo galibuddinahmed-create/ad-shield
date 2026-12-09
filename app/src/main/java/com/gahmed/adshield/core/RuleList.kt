@@ -10,9 +10,15 @@ import java.nio.ByteBuffer
  * One blocklist as sorted 64-bit hashes: about 2 MB for 284,000 domains, where strings would be 25 MB.
  * A rule covers the domain and everything under it. A list's exceptions only soften that list.
  */
-class RuleList private constructor(private val block: LongArray, private val allow: LongArray) {
+class RuleList private constructor(
+    private val block: LongArray,
+    private val allow: LongArray,
+    val name: String = "",
+) {
 
     val size get() = block.size
+
+    fun named(name: String): RuleList = RuleList(block, allow, name)
 
     fun blocks(name: String): Boolean = covers(block, name) && !covers(allow, name)
 

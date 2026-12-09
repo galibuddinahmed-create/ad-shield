@@ -33,21 +33,26 @@ class TunnelService : VpnService() {
         revoked?.invoke()
     }
 
-    fun open(configure: PendingIntent): ParcelFileDescriptor? = Builder()
-        .setSession(getString(R.string.app_name))
-        .setConfigureIntent(configure)
-        .addAddress(TUNNEL_ADDRESS, 32)
-        .addDnsServer(TUNNEL_DNS)
-        // Only the pretend DNS server is routed here. All other traffic goes straight out.
-        .addRoute(TUNNEL_DNS, 32)
-        .allowFamily(OsConstants.AF_INET)
-        .allowFamily(OsConstants.AF_INET6)
-        .allowBypass() // casting and Wi-Fi login pages need to pick their own network
-        .addDisallowedApplication(packageName)
-        .setMtu(MTU)
-        .setMetered(false) // otherwise Android treats Wi-Fi as mobile data
-        .setBlocking(true)
-        .establish()
+    fun open(configure: PendingIntent, excludedApps: Set<String> = emptySet()): ParcelFileDescriptor? {
+        val builder = Builder()
+            .setSession(getString(R.string.app_name))
+            .setConfigureIntent(configure)
+            .addAddress(TUNNEL_ADDRESS, 32)
+            .addDnsServer(TUNNEL_DNS)
+            // Only the pretend DNS server is routed here. All other traffic goes straight out.
+            .addRoute(TUNNEL_DNS, 32)
+            .allowFamily(OsConstants.AF_INET)
+            .allowFamily(OsConstants.AF_INET6)
+            .allowBypass() // casting and Wi-Fi login pages need to pick their own network
+            .addDisallowedApplication(packageName)
+            .setMtu(MTU)
+            .setMetered(false) // otherwise Android treats Wi-Fi as mobile data
+            .setBlocking(true)
+        for (pkg in excludedApps) {
+            runCatching { builder.addDisallowedApplication(pkg) }
+        }
+        return builder.establish()
+    }
 
     companion object {
         const val ACTION_LOCAL = "com.gahmed.adshield.LOCAL"

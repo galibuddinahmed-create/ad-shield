@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="accent">#7FD6BE</color>
-    <color name="background">#1A1A19</color>
+    <color name="background">#141413</color>
+    <color name="surface">#1E1E1C</color>
+    <color name="outline">#32322F</color>
+    <color name="button_secondary">#2A2A27</color>
+    <color name="ripple">#26FFFFFF</color>
     <color name="ink">#F0EFEC</color>
     <color name="ink_secondary">#C3C2B7</color>
     <color name="problem">#E05555</color>

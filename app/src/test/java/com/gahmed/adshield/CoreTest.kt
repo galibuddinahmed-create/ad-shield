@@ -134,6 +134,30 @@ class DnsTest {
     }
 
     @Test
+    fun oversizedZeroAnswerReplyKeepsRcode() {
+        val qBytes = query("missing.example.com")
+        val q = Dns.question(qBytes)!!
+        val authority = record(Dns.A, 60, ByteArray(100))
+        val raw = response(qBytes)
+        put16(raw, 2, 0x8180 or Dns.NXDOMAIN)
+        put16(raw, 8, 1)
+        val oversized = raw + authority
+        val out = Dns.fit(oversized, q, 64)
+        assertEquals(Dns.NXDOMAIN, Dns.code(out))
+    }
+
+    @Test
+    fun cachedReplyDecaysTtl() {
+        val qBytes = query("example.com")
+        val q = Dns.question(qBytes)!!
+        val raw = response(qBytes, record(Dns.A, 120, byteArrayOf(1, 2, 3, 4)))
+        val decayed = Dns.forQuery(raw, qBytes, q, elapsedSeconds = 45)
+        assertEquals(75L, Dns.shortestTtl(decayed, q))
+        val floored = Dns.forQuery(raw, qBytes, q, elapsedSeconds = 200)
+        assertEquals(1L, Dns.shortestTtl(floored, q))
+    }
+
+    @Test
     fun junkNeverThrows() {
         val random = Random(22)
         val good = response(query("a.example.com"), record(Dns.CNAME, 60, encode("b.example.com")))
@@ -236,6 +260,21 @@ class RulesTest {
     }
 
     @Test
+    fun inspectReportsReasonsAndCustomParentRules() {
+        val namedFirst = first.named("HaGeZi Pro")
+        val rules = Policy(listOf(namedFirst), setOf("example.com"), setOf("bad.org"))
+        val customAllow = rules.inspect("api.example.com")
+        assertEquals(Verdict.ALLOW, customAllow.verdict)
+        assertEquals("allowed via example.com", customAllow.reason)
+        assertEquals("example.com" to true, rules.customRuleFor("api.example.com"))
+
+        val listBlock = rules.inspect("ads.doubleclick.net")
+        assertEquals(Verdict.BLOCK, listBlock.verdict)
+        assertEquals("HaGeZi Pro", listBlock.reason)
+        assertNull(rules.customRuleFor("ads.doubleclick.net"))
+    }
+
+    @Test
     fun savesAndLoads() {
         val out = ByteArrayOutputStream()
         second.save(out)
@@ -248,26 +287,39 @@ class RulesTest {
 class ResolverTest {
     private var now = 0L
     private var forwarded = 0
-    private val seen = mutableListOf<Pair<String, Boolean>>()
+    private val seen = mutableListOf<Triple<String, Boolean, String?>>()
 
     private fun resolver(policy: Policy, answer: (ByteArray) -> ByteArray?) =
-        Resolver({ policy }, { q, _ -> forwarded++; answer(q) }, { name, blocked -> seen += name to blocked }, { now })
+        Resolver(
+            { policy },
+            { q, _ -> forwarded++; answer(q) },
+            { name, blocked, reason -> seen += Triple(name, blocked, reason) },
+            { now },
+        )
 
-    private val rules = Policy(listOf(RuleList.parse(sequenceOf("tracker.net"))), emptySet(), emptySet())
+    private val rules = Policy(listOf(RuleList.parse(sequenceOf("tracker.net")).named("TestList")), emptySet(), emptySet())
 
     @Test
     fun blockedNamesNeverLeaveThePhone() {
         val out = resolver(rules) { null }.answer(query("x.tracker.net"))!!
         assertEquals(0, forwarded)
         assertEquals(1, u16(out, 6))
-        assertEquals(listOf("x.tracker.net" to true), seen)
+        assertEquals(listOf(Triple("x.tracker.net", true, "TestList")), seen)
     }
 
     @Test
-    fun trackersBehindAnAliasAreBlocked() {
+    fun trackersBehindAnAliasAreBlockedAndCached() {
         val r = resolver(rules) { response(it, record(Dns.CNAME, 300, encode("abc.tracker.net"))) }
         r.answer(query("metrics.shop.com"))
-        assertEquals(listOf("metrics.shop.com" to true), seen)
+        r.answer(query("metrics.shop.com"))
+        assertEquals(1, forwarded)
+        assertEquals(
+            listOf(
+                Triple("metrics.shop.com", true, "via abc.tracker.net"),
+                Triple("metrics.shop.com", true, "via abc.tracker.net"),
+            ),
+            seen,
+        )
     }
 
     @Test
@@ -279,9 +331,32 @@ class ResolverTest {
         assertEquals(1, forwarded)
         assertEquals(2, u16(out, 0))
         assertArrayEquals(second.copyOfRange(12, second.size), out.copyOfRange(12, second.size))
-        now += 61_000
+        now += 301_000
         r.answer(query("example.com"))
         assertEquals(2, forwarded)
+    }
+
+    @Test
+    fun concurrentIdenticalQueriesCoalesce() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val r = resolver(rules) {
+            started.countDown()
+            release.await()
+            response(it, record(Dns.A, 60, byteArrayOf(1, 2, 3, 4)))
+        }
+        val t1 = java.util.concurrent.FutureTask { r.answer(query("burst.example.com", id = 10)) }
+        val t2 = java.util.concurrent.FutureTask { r.answer(query("burst.example.com", id = 11)) }
+        Thread(t1).start()
+        started.await()
+        Thread(t2).start()
+        Thread.sleep(50)
+        release.countDown()
+        val r1 = t1.get()!!
+        val r2 = t2.get()!!
+        assertEquals(1, forwarded)
+        assertEquals(10, u16(r1, 0))
+        assertEquals(11, u16(r2, 0))
     }
 
     @Test

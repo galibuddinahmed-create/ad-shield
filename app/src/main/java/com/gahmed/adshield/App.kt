@@ -1,10 +1,15 @@
 package com.gahmed.adshield
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.service.quicksettings.TileService
 import android.util.Log
 import com.gahmed.adshield.core.Resolver
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -14,6 +19,9 @@ const val TAG = "AdShield"
 enum class State { OFF, STARTING, BLOCKING, PRIVATE_DNS, OTHER_VPN, WAITING, PAUSED, NEEDS_PERMISSION }
 
 class App : Application() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
     lateinit var store: Store
         private set
     lateinit var stats: Stats
@@ -43,12 +51,15 @@ class App : Application() {
         store = Store(this)
         stats = Stats(this)
         upstream = Upstream(store)
-        filters = Filters(this, store) { if (::resolver.isInitialized) resolver.clear() }
+        filters = Filters(this, store) {
+            if (::resolver.isInitialized) resolver.clear()
+            notifyListeners()
+        }
         resolver = Resolver(
             policy = { filters.policy() },
             forward = upstream::forward,
-            record = { name, blocked ->
-                stats.record(name, blocked)
+            record = { name, blocked, reason ->
+                stats.record(name, blocked, reason)
                 filters.updateIfDue()
             },
             clock = { SystemClock.elapsedRealtime() },
@@ -57,10 +68,31 @@ class App : Application() {
         filters.start()
     }
 
+    fun addListener(listener: () -> Unit) {
+        listeners.addIfAbsent(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun notifyListeners() {
+        mainHandler.post {
+            for (listener in listeners) listener()
+        }
+    }
+
     fun publish(next: State, resumesAt: Long = 0L) {
         this.resumesAt = resumesAt
-        if (next != state) Log.i(TAG, "state $next")
+        val changed = next != state
+        if (changed) Log.i(TAG, "state $next")
         state = next
+        notifyListeners()
+        if (changed) {
+            runCatching {
+                TileService.requestListeningState(this, ComponentName(this, ShieldTileService::class.java))
+            }
+        }
     }
 }
 

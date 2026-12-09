@@ -2,6 +2,8 @@ package com.gahmed.adshield
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
 import com.gahmed.adshield.core.Policy
@@ -65,11 +67,13 @@ class Filters(private val context: Context, private val store: Store, private va
         return current
     }
 
-    fun strengthChanged() = worker.execute { load() }
+    fun strengthChanged() = listsChanged()
+
+    fun listsChanged() = worker.execute { load() }
 
     fun rulesChanged() = worker.execute { rebuild() }
 
-    fun updatedAt(): Long = store.strength.sources.minOf { prefs.getLong("time_${it.id}", 0) }
+    fun updatedAt(): Long = store.activeSources().minOf { prefs.getLong("time_${it.id}", 0) }
 
     /** Cheap enough to call on every lookup. */
     fun updateIfDue() {
@@ -81,12 +85,13 @@ class Filters(private val context: Context, private val store: Store, private va
 
     fun updateNow() {
         updating = true
+        changed()
         worker.execute { update(force = true) }
     }
 
     private fun load() {
         val next = HashMap<ListSource, RuleList>()
-        for (source in store.strength.sources) {
+        for (source in store.activeSources()) {
             try {
                 next[source] = saved(source) ?: bundled(source)
             } catch (e: Exception) {
@@ -105,12 +110,13 @@ class Filters(private val context: Context, private val store: Store, private va
         return runCatching { file.inputStream().buffered().use { RuleList.load(it) } }
             .getOrNull()
             ?.takeIf { it.size >= source.minimum }
+            ?.named(source.title)
     }
 
     private fun bundled(source: ListSource): RuleList {
         val list = context.assets.open(source.asset).use { input ->
             GZIPInputStream(input).bufferedReader().useLines { RuleList.parse(it) }
-        }
+        }.named(source.title)
         save(source, list, bundledAt)
         return list
     }
@@ -125,7 +131,7 @@ class Filters(private val context: Context, private val store: Store, private va
     private fun file(source: ListSource) = File(directory, "${source.id}.rules")
 
     private fun rebuild() {
-        val active = store.strength.sources.mapNotNull { lists[it] }
+        val active = store.activeSources().mapNotNull { lists[it] }
         current = Policy(active, store.allowed, store.blocked)
         ruleCount = active.sumOf { it.size }
         changed()
@@ -133,29 +139,42 @@ class Filters(private val context: Context, private val store: Store, private va
 
     private fun update(force: Boolean) {
         val connectivity = context.systemService<ConnectivityManager>()
-        val wait = if (connectivity.isActiveNetworkMetered) 3 * DAY else DAY
-        val now = System.currentTimeMillis()
-        val due = store.strength.sources.filter { force || now - prefs.getLong("time_${it.id}", 0) !in 0 until wait }
-        if (due.isEmpty() || connectivity.activeNetwork == null) {
+        val net = NetworkWatch.realNetwork(connectivity)
+        if (net == null) {
+            checkedAt = 0L
             if (force) problem = "No internet connection."
             updating = false
+            changed()
+            return
+        }
+        val metered = connectivity.getNetworkCapabilities(net)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
+        val wait = if (metered) 3 * DAY else DAY
+        val now = System.currentTimeMillis()
+        val due = store.activeSources().filter { force || now - prefs.getLong("time_${it.id}", 0) !in 0 until wait }
+        if (due.isEmpty()) {
+            updating = false
+            changed()
             return
         }
         updating = true
+        changed()
         try {
-            val failed = due.filterNot { refresh(it) }
+            val failed = due.filterNot { refresh(it, net) }
             problem = if (failed.isEmpty()) null else "Couldn't update ${failed.joinToString { it.title }}. The saved copy is still in use."
             rebuild()
         } finally {
             updating = false
+            changed()
         }
     }
 
-    private fun refresh(source: ListSource): Boolean {
+    private fun refresh(source: ListSource, net: Network): Boolean {
         for ((index, url) in source.urls.withIndex()) {
+            var connection: HttpURLConnection? = null
             try {
                 val tagKey = "etag_${source.id}_$index"
-                val connection = URL(url).openConnection() as HttpURLConnection
+                connection = net.openConnection(URL(url)) as HttpURLConnection
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 30_000
                 val tag = prefs.getString(tagKey, null)
@@ -170,6 +189,7 @@ class Filters(private val context: Context, private val store: Store, private va
                     }
                     HttpURLConnection.HTTP_OK -> {
                         val list = connection.inputStream.bufferedReader().useLines { RuleList.parse(it) }
+                            .named(source.title)
                         if (list.size < source.minimum || SANITY.any { list.blocks(it) }) {
                             Log.w(TAG, "refused a bad ${source.id} from $url")
                             continue
@@ -182,10 +202,11 @@ class Filters(private val context: Context, private val store: Store, private va
                         lists = lists + (source to list)
                         return true
                     }
-                    else -> connection.disconnect()
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "update of ${source.id} from mirror $index failed: $e")
+            } finally {
+                connection?.disconnect()
             }
         }
         return false

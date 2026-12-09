@@ -285,14 +285,16 @@ def private_dns():
 
 
 def fallback():
-    servers = ("8.8.8.8", "8.8.4.4", "94.140.14.140")
+    servers = ("8.8.8.8", "8.8.4.4", "94.140.14.140", "9.9.9.9")
     for ip in servers:
         shell(f"iptables -I OUTPUT -d {ip} -p tcp --dport 443 -j REJECT")
+        shell(f"iptables -I OUTPUT -d {ip} -p tcp --dport 853 -j REJECT")
     working = [name for name in ("www.wikipedia.org", "www.python.org", "www.debian.org") if resolves(name)]
     check("lookups survive every encrypted server failing", len(working) >= 2, working)
     check("and ads stay blocked", is_blocked("ads.pubmatic.com"))
     for ip in servers:
         shell(f"iptables -D OUTPUT -d {ip} -p tcp --dport 443 -j REJECT")
+        shell(f"iptables -D OUTPUT -d {ip} -p tcp --dport 853 -j REJECT")
 
 
 def encrypted_route():
