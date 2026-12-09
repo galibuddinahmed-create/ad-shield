@@ -4,16 +4,16 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import com.gahmed.adshield.core.RuleList
 import java.text.NumberFormat
@@ -33,31 +33,41 @@ class SettingsActivity : ColumnActivity() {
         val column = buildColumn()
         column.topBar("Settings") { finish() }
 
-        val noticeCard = column.card(top = 8)
-        noticeCard.text("Notification", 18f, bold = true)
-        notificationState = noticeCard.text(bold = true, top = 4)
-        notificationInfo = noticeCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
-        notificationButton = noticeCard.button("Hide notification", top = 10) {
+        column.sectionLabel("Notification", top = 8)
+        val noticeCard = column.card()
+        notificationState = noticeCard.text(size = 16f, bold = true)
+        notificationInfo = noticeCard.text(size = 13.5f, color = R.color.ink_secondary, top = 4)
+        notificationButton = noticeCard.button("Hide notification", top = 12) {
             if (!Notices.openSwitch(this)) {
                 toast("Open your phone's Settings → Apps → Ad Shield → Notifications → Blocking status.")
             }
         }
 
+        column.sectionLabel("Blocklists")
         val listCard = column.card()
-        listCard.text("Blocklists", 18f, bold = true)
-        listInfo = listCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
-        updateButton = listCard.button("Update now", top = 10) { app.filters.updateNow() }
+        listInfo = listCard.text(size = 13.5f, color = R.color.ink_secondary)
+        updateButton = listCard.button("Update now", top = 12) { app.filters.updateNow() }
 
-        val strengthCard = column.card()
-        strengthCard.text("How much to block", 18f, bold = true)
-        strengthCard.choices(Strength.entries, app.store.strength, { it.title }, { it.detail }) {
+        column.sectionLabel("Appearance")
+        column.segmented(
+            labels = listOf("Follow phone", "True OLED", "Light"),
+            selectedIndex = ThemeMode.entries.indexOf(app.store.themeMode),
+            top = 0,
+        ) { idx ->
+            val picked = ThemeMode.entries[idx]
+            if (picked == app.store.themeMode) return@segmented
+            app.store.themeMode = picked
+            recreate()
+        }
+
+        column.sectionLabel("Protection")
+        val protectCard = column.card(paddingV = 6)
+        protectCard.optionList(Strength.entries, app.store.strength, { it.title }, { it.detail }) {
             app.store.strength = it
             app.filters.strengthChanged()
         }
-
-        val extraCard = column.card()
-        extraCard.text("Extra protection", 18f, bold = true)
-        extraCard.toggle(
+        protectCard.hairline(top = 4, bottom = 4)
+        protectCard.switchRow(
             "Xiaomi trackers",
             "Blocks MIUI / HyperOS telemetry while keeping system updates and push working.",
             app.store.blockXiaomi,
@@ -65,7 +75,8 @@ class SettingsActivity : ColumnActivity() {
             app.store.blockXiaomi = it
             app.filters.listsChanged()
         }
-        extraCard.toggle(
+        protectCard.hairline(top = 2, bottom = 2)
+        protectCard.switchRow(
             "Malware & scams (HaGeZi TIF)",
             "Blocks known phishing, scam, and malware domains.",
             app.store.blockThreats,
@@ -74,13 +85,14 @@ class SettingsActivity : ColumnActivity() {
             app.filters.listsChanged()
         }
 
-        val lookupCard = column.card()
-        lookupCard.text("Lookups that aren't blocked", 18f, bold = true)
-        lookupCard.choices(LookupMode.entries, app.store.lookupMode, { it.title }, { it.detail }) {
+        column.sectionLabel("DNS & Privacy")
+        val dnsCard = column.card(paddingV = 6)
+        dnsCard.optionList(LookupMode.entries, app.store.lookupMode, { it.title }, { it.detail }) {
             app.store.lookupMode = it
             app.resolver.clear()
         }
-        lookupCard.toggle(
+        dnsCard.hairline(top = 4, bottom = 4)
+        dnsCard.switchRow(
             "Use faster DNS-over-TLS",
             "Reuses encrypted port-853 connections and falls back to HTTPS when needed.",
             app.store.useDot,
@@ -89,39 +101,61 @@ class SettingsActivity : ColumnActivity() {
             app.resolver.clear()
         }
 
-        val appsCard = column.card()
-        appsCard.text("Excluded apps", 18f, bold = true)
-        excludedInfo = appsCard.text(size = 14f, color = R.color.ink_secondary, top = 4)
-        appsCard.button("Choose excluded apps", top = 10) {
+        column.sectionLabel("Apps")
+        val appsCard = column.card(paddingH = 0, paddingV = 0)
+        excludedInfo = appsCard.navRow(R.drawable.ic_shield_hero, "Excluded apps", "All apps are protected.") {
             startActivity(Intent(this, ExcludedAppsActivity::class.java))
         }
 
-        val themeCard = column.card()
-        themeCard.text("Appearance", 18f, bold = true)
-        themeCard.choices(ThemeMode.entries, app.store.themeMode, { it.title }, { it.detail }) {
-            if (it == app.store.themeMode) return@choices
-            app.store.themeMode = it
-            recreate()
-        }
-
+        column.sectionLabel("My rules")
         val rulesCard = column.card()
-        rulesCard.text("My rules", 18f, bold = true)
-        rulesCard.button("Add a site to block", top = 10) { addRule(allow = false) }
-        rulesCard.button("Add a site to allow", top = 8) { addRule(allow = true) }
-        rulesCard.button("Copy rules", top = 8) { copyRules() }
-        rulesCard.button("Paste rules", top = 8) { pasteRules() }
-        myRules = LinearLayout(this)
-        myRules.orientation = LinearLayout.VERTICAL
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rulesCard.addView(row1)
+        row1.addPairButton("Add a site to block", endMargin = 4) { addRule(allow = false) }
+        row1.addPairButton("Add a site to allow", startMargin = 4) { addRule(allow = true) }
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2Lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        row2Lp.topMargin = dp(8)
+        rulesCard.addView(row2, row2Lp)
+        row2.addPairButton("Copy rules", endMargin = 4) { copyRules() }
+        row2.addPairButton("Paste rules", startMargin = 4) { pasteRules() }
+
+        myRules = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rulesCard.addView(myRules)
 
+        column.sectionLabel("Diagnostics")
         val helpCard = column.card()
-        helpCard.text("Help", 18f, bold = true)
-        helpCard.button("Copy report", top = 10) { copyReport() }
-        helpCard.text("The report has settings and counts, no site names.", 13f, color = R.color.ink_secondary, top = 6)
+        helpCard.button("Copy report", top = 0) { copyReport() }
+        helpCard.text("The report has settings and counts, never site names.", 12.5f, color = R.color.ink_secondary, top = 8)
+
         column.text(
-            "Blocklists: HaGeZi DNS Blocklists and AdGuard DNS filter, both under the GPL-3.0 licence.",
-            13f, color = R.color.ink_secondary, top = 18,
-        )
+            "Blocklists: HaGeZi DNS Blocklists & AdGuard DNS filter (GPL-3.0). VPN test: RiseupVPN via sing-box.",
+            12f, color = R.color.ink_secondary, top = 16,
+        ).apply { gravity = Gravity.CENTER }
+    }
+
+    private fun LinearLayout.addPairButton(
+        label: String,
+        startMargin: Int = 0,
+        endMargin: Int = 0,
+        onClick: () -> Unit,
+    ) {
+        val btn = Button(context).apply {
+            text = label
+            textSize = 13.5f
+            isAllCaps = false
+            stateListAnimator = null
+            minHeight = dp(42)
+            minimumHeight = dp(42)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            style(primary = false)
+            setOnClickListener { onClick() }
+        }
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp.marginStart = dp(startMargin)
+        lp.marginEnd = dp(endMargin)
+        addView(btn, lp)
     }
 
     override fun onResume() {
@@ -135,7 +169,7 @@ class SettingsActivity : ColumnActivity() {
         val updated = filters.updatedAt()
         val lines = listOfNotNull(
             app.store.activeSources().joinToString(" + ") { it.title },
-            "${NumberFormat.getIntegerInstance().format(filters.ruleCount)} rules, stored on this phone",
+            "${NumberFormat.getIntegerInstance().format(filters.ruleCount)} rules stored on this phone",
             if (updated > 0) {
                 "Updated ${DateUtils.getRelativeTimeSpanString(updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
             } else {
@@ -178,37 +212,6 @@ class SettingsActivity : ColumnActivity() {
         )
         notificationButton.show(if (hidden) "Show notification" else "Hide notification")
         notificationButton.isEnabled = hidden || on
-    }
-
-    private fun <T> LinearLayout.choices(
-        options: List<T>,
-        selected: T,
-        title: (T) -> String,
-        detail: (T) -> String,
-        picked: (T) -> Unit,
-    ) {
-        val group = RadioGroup(context)
-        for ((index, option) in options.withIndex()) {
-            val radio = RadioButton(context)
-            radio.id = index + 1
-            radio.text = "${title(option)}\n${detail(option)}"
-            radio.setTextColor(context.getColor(R.color.ink))
-            radio.setPadding(0, context.dp(6), 0, context.dp(6))
-            group.addView(radio)
-        }
-        group.check(options.indexOf(selected) + 1)
-        group.setOnCheckedChangeListener { _, id -> options.getOrNull(id - 1)?.let(picked) }
-        addView(group)
-    }
-
-    private fun LinearLayout.toggle(title: String, detail: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-        val box = CheckBox(context)
-        box.text = "$title\n$detail"
-        box.isChecked = checked
-        box.setTextColor(context.getColor(R.color.ink))
-        box.setPadding(0, context.dp(8), 0, context.dp(4))
-        box.setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-        addView(box)
     }
 
     private fun addRule(allow: Boolean) {
@@ -275,10 +278,44 @@ class SettingsActivity : ColumnActivity() {
     private fun rebuildRules() {
         myRules.removeAllViews()
         val rules = app.store.allowed.map { it to true } + app.store.blocked.map { it to false }
-        if (rules.isEmpty()) myRules.text("None yet.", 14f, color = R.color.ink_secondary, top = 8)
-        for ((name, allow) in rules.sortedBy { it.first }) {
-            myRules.text("${if (allow) "Allowed" else "Blocked"}: $name", 15f, top = 10)
-            myRules.button("Remove", top = 6) { saveRule(name, null) }
+        if (rules.isEmpty()) {
+            myRules.text("No custom rules yet.", 13.5f, color = R.color.ink_secondary, top = 12)
+            return
+        }
+        myRules.hairline(top = 12)
+        for ((index, pair) in rules.sortedBy { it.first }.withIndex()) {
+            val (name, allow) = pair
+            if (index > 0) myRules.hairline()
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.text(name, size = 14.5f, bold = true)
+            info.text(
+                if (allow) "Allowed" else "Blocked",
+                size = 12f,
+                color = if (allow) R.color.good else R.color.problem,
+                top = 2,
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val remove = Button(this).apply {
+                text = "Remove"
+                textSize = 12.5f
+                isAllCaps = false
+                stateListAnimator = null
+                minHeight = dp(34)
+                minimumHeight = dp(34)
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                style(primary = false)
+                setOnClickListener { saveRule(name, null) }
+            }
+            row.addView(remove, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            myRules.addView(row)
         }
     }
 

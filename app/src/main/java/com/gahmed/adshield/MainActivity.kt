@@ -7,6 +7,8 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -15,28 +17,35 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import java.text.NumberFormat
 
 class MainActivity : ColumnActivity() {
-    private lateinit var banner: LinearLayout
+    private lateinit var stateBadge: TextView
+    private lateinit var heroCard: LinearLayout
+    private lateinit var shieldRing: FrameLayout
+    private lateinit var shieldCore: FrameLayout
     private lateinit var title: TextView
     private lateinit var detail: TextView
     private lateinit var main: Button
     private lateinit var second: Button
     private lateinit var pauseLonger: Button
-    private lateinit var modeGroup: RadioGroup
-    private lateinit var locationButton: Button
+    private lateinit var updateModeSegment: (Int) -> Unit
+    private lateinit var locationCard: LinearLayout
+    private lateinit var locationValue: TextView
     private lateinit var blockedToday: TextView
-    private lateinit var blockedMore: TextView
+    private lateinit var blockedTotal: TextView
+    private lateinit var blockedSub: TextView
     private lateinit var todo: LinearLayout
     private var shownTodo: List<String>? = null
-    private var shownColor = 0
+    private var shownKey: String? = null
     private var shownMainPrimary: Boolean? = null
 
     override val pollIntervalMs: Long = 2000L
@@ -44,67 +53,173 @@ class MainActivity : ColumnActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val column = buildColumn()
-        column.text("Ad Shield", 26f, bold = true)
 
-        banner = LinearLayout(this)
-        banner.orientation = LinearLayout.VERTICAL
-        banner.setPadding(dp(16), dp(14), dp(16), dp(14))
-        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        params.topMargin = dp(14)
-        column.addView(banner, params)
-        title = banner.text(size = 21f, bold = true, color = R.color.on_status)
-        detail = banner.text(size = 15f, color = R.color.on_status, top = 4)
+        // Top header bar with brand name + live status pill
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(4))
+        }
+        val appTitle = TextView(this).apply {
+            text = "Ad Shield"
+            textSize = 24f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        }
+        header.addView(appTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        stateBadge = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.06f
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+        }
+        header.addView(stateBadge)
+        column.addView(header)
 
-        main = column.button("Turn on", top = 12, primary = true) { mainTapped() }
-        second = column.button("Pause 5 minutes", top = 8) { secondTapped() }
-        second.setOnLongClickListener {
-            if (app.state == State.BLOCKING) {
-                pickPauseDuration()
-                true
-            } else {
-                false
+        // Hero protection card
+        heroCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(22), dp(18), dp(18))
+        }
+        val heroParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        heroParams.topMargin = dp(12)
+        column.addView(heroCard, heroParams)
+
+        shieldRing = FrameLayout(this)
+        shieldCore = FrameLayout(this)
+        val shieldIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_shield_hero)
+            imageTintList = ColorStateList.valueOf(getColor(R.color.on_status))
+        }
+        shieldCore.addView(shieldIcon, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        shieldRing.addView(shieldCore, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER))
+        val ringParams = LinearLayout.LayoutParams(dp(72), dp(72))
+        ringParams.bottomMargin = dp(12)
+        heroCard.addView(shieldRing, ringParams)
+
+        title = heroCard.text(size = 20f, bold = true).apply { gravity = Gravity.CENTER }
+        detail = heroCard.text(size = 13.5f, color = R.color.ink_secondary, top = 4).apply { gravity = Gravity.CENTER }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val actionsParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        actionsParams.topMargin = dp(16)
+        heroCard.addView(actions, actionsParams)
+
+        main = Button(this).apply {
+            text = "Turn on"
+            textSize = 14.5f
+            isAllCaps = false
+            stateListAnimator = null
+            minHeight = dp(46)
+            minimumHeight = dp(46)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            style(primary = true)
+            setOnClickListener { mainTapped() }
+        }
+        actions.addView(main, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        second = Button(this).apply {
+            text = "Pause 5 minutes"
+            textSize = 14.5f
+            isAllCaps = false
+            stateListAnimator = null
+            minHeight = dp(46)
+            minimumHeight = dp(46)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            style(primary = false)
+            setOnClickListener { secondTapped() }
+            setOnLongClickListener {
+                if (app.state == State.BLOCKING) {
+                    pickPauseDuration()
+                    true
+                } else {
+                    false
+                }
             }
         }
-        pauseLonger = column.button("Pause longer…", top = 8) { pickPauseDuration() }
+        val secondParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        secondParams.marginStart = dp(8)
+        actions.addView(second, secondParams)
+
+        pauseLonger = heroCard.button("Pause longer…", top = 8) { pickPauseDuration() }
         pauseLonger.visibility = View.GONE
 
-        val modeCard = column.card(top = 16)
-        modeCard.text("Mode", 18f, bold = true)
-        modeGroup = RadioGroup(this)
-        for ((index, option) in Mode.entries.withIndex()) {
-            val radio = RadioButton(this)
-            radio.id = index + 1
-            radio.text = "${option.title}\n${option.detail}"
-            radio.setTextColor(getColor(R.color.ink))
-            radio.setPadding(0, dp(6), 0, dp(6))
-            modeGroup.addView(radio)
-        }
-        modeGroup.check(Mode.entries.indexOf(app.store.mode) + 1)
-        modeGroup.setOnCheckedChangeListener { _, id ->
-            val picked = Mode.entries.getOrNull(id - 1) ?: return@setOnCheckedChangeListener
-            if (picked == app.store.mode) return@setOnCheckedChangeListener
+        // Mode selector (Ad block / Ad block + VPN / VPN only)
+        updateModeSegment = column.segmented(
+            labels = listOf("Ad block", "Ad block + VPN", "VPN only"),
+            selectedIndex = Mode.entries.indexOf(app.store.mode),
+            top = 14,
+        ) { idx ->
+            val picked = Mode.entries[idx]
+            if (picked == app.store.mode) return@segmented
             app.store.mode = picked
             refresh()
             if (app.store.enabled) ShieldService.send(this, ShieldService.ACTION_REOPEN)
         }
-        modeCard.addView(modeGroup)
-        locationButton = modeCard.button("VPN location: ${app.store.vpnLocation}", top = 8) { pickLocation() }
 
-        val statsCard = column.card(top = 16)
-        blockedToday = statsCard.text(size = 28f, bold = true)
-        blockedMore = statsCard.text(size = 14f, color = R.color.ink_secondary, top = 2)
+        locationCard = column.card(top = 8, paddingH = 0, paddingV = 0)
+        locationValue = locationCard.navRow(R.drawable.ic_globe, "VPN location", app.store.vpnLocation) {
+            pickLocation()
+        }
 
-        todo = LinearLayout(this)
-        todo.orientation = LinearLayout.VERTICAL
+        // 2-column stat tiles
+        val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val statsParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        statsParams.topMargin = dp(12)
+        column.addView(statsRow, statsParams)
+
+        val leftTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(getColor(R.color.surface))
+                setStroke(dp(1), getColor(R.color.outline))
+            }
+        }
+        val leftLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        leftLp.marginEnd = dp(5)
+        statsRow.addView(leftTile, leftLp)
+        blockedToday = leftTile.text("0", size = 26f, bold = true)
+        leftTile.text("Blocked today", size = 12.5f, color = R.color.ink_secondary, top = 2)
+
+        val rightTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(getColor(R.color.surface))
+                setStroke(dp(1), getColor(R.color.outline))
+            }
+        }
+        val rightLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        rightLp.marginStart = dp(5)
+        statsRow.addView(rightTile, rightLp)
+        blockedTotal = rightTile.text("0", size = 26f, bold = true)
+        blockedSub = rightTile.text("0 lookups today", size = 12.5f, color = R.color.ink_secondary, top = 2)
+
+        // Actionable To-Do card (hidden when empty)
+        todo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(todo)
 
-        column.button("What was blocked", top = 16) { startActivity(Intent(this, LookupsActivity::class.java)) }
-        column.button("Settings", top = 8) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // Navigation card
+        val navCard = column.card(top = 12, paddingH = 0, paddingV = 0)
+        navCard.navRow(R.drawable.ic_activity, "What was blocked", "Inspect recent traffic & allow sites") {
+            startActivity(Intent(this, LookupsActivity::class.java))
+        }
+        navCard.hairline()
+        navCard.navRow(R.drawable.ic_settings, "Settings", "Lists, OLED theme, excluded apps & rules") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         column.text(
-            "If an app stops working, open it, then come back to What was blocked, tap the top red name and choose Always allow. " +
-                "Ads inside YouTube, Instagram, Facebook and TikTok can't be blocked this way.",
-            13f, color = R.color.ink_secondary, top = 16,
-        )
+            "If an app breaks, tap What was blocked and allow its top red domain. Ads inside YouTube, Instagram, Facebook & TikTok share content domains.",
+            12f, color = R.color.ink_secondary, top = 16,
+        ).apply { gravity = Gravity.CENTER }
     }
 
     override fun onResume() {
@@ -201,6 +316,7 @@ class MainActivity : ColumnActivity() {
 
     override fun refresh() {
         val enabled = app.store.enabled
+        val mode = app.store.mode
         val state = when {
             !enabled -> State.OFF
             app.state == State.OFF -> State.STARTING
@@ -209,17 +325,49 @@ class MainActivity : ColumnActivity() {
         val status = statusText(state, app.resumesAt)
         title.show(status.title)
         detail.show(status.detail)
-        val color = when (state) {
-            State.BLOCKING -> R.color.good
-            State.OFF, State.STARTING -> R.color.idle
-            State.PRIVATE_DNS, State.NEEDS_PERMISSION -> R.color.problem
-            State.OTHER_VPN, State.WAITING, State.PAUSED -> R.color.waiting
+
+        val (fgRes, bgRes, badgeText) = when (state) {
+            State.BLOCKING -> Triple(
+                R.color.good,
+                R.color.good_surface,
+                when (mode) {
+                    Mode.ADBLOCK -> "PROTECTED"
+                    Mode.ADBLOCK_VPN -> "VPN + ADS"
+                    Mode.VPN_ONLY -> "VPN ON"
+                },
+            )
+            State.OFF -> Triple(R.color.idle, R.color.idle_surface, "OFF")
+            State.STARTING -> Triple(R.color.waiting, R.color.waiting_surface, "STARTING")
+            State.PRIVATE_DNS, State.NEEDS_PERMISSION -> Triple(R.color.problem, R.color.problem_surface, "ACTION")
+            State.OTHER_VPN, State.WAITING, State.PAUSED -> Triple(R.color.waiting, R.color.waiting_surface, "PAUSED")
         }
-        if (color != shownColor) {
-            shownColor = color
-            banner.background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(getColor(color))
+
+        val key = "$fgRes/$bgRes/$badgeText"
+        if (key != shownKey) {
+            shownKey = key
+            val fg = getColor(fgRes)
+            val bg = getColor(bgRes)
+            val ringAlpha = (fg and 0x00FFFFFF) or 0x26000000
+            val borderAlpha = (fg and 0x00FFFFFF) or 0x44000000
+
+            heroCard.background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(bg)
+                setStroke(dp(1), borderAlpha)
+            }
+            shieldRing.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ringAlpha)
+            }
+            shieldCore.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(fg)
+            }
+            stateBadge.text = badgeText
+            stateBadge.setTextColor(fg)
+            stateBadge.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(ringAlpha)
             }
         }
 
@@ -234,6 +382,7 @@ class MainActivity : ColumnActivity() {
             main.style(mainPrimary)
         }
         main.show(mainLabel)
+
         val secondLabel = when (state) {
             State.BLOCKING -> "Pause 5 minutes"
             State.PAUSED, State.WAITING -> "Resume now"
@@ -243,16 +392,16 @@ class MainActivity : ColumnActivity() {
         if (secondLabel != null) second.show(secondLabel)
         pauseLonger.visibility = if (state == State.PAUSED) View.VISIBLE else View.GONE
 
-        val mode = app.store.mode
-        val expectedId = Mode.entries.indexOf(mode) + 1
-        if (modeGroup.checkedRadioButtonId != expectedId) modeGroup.check(expectedId)
-        locationButton.visibility = if (mode == Mode.ADBLOCK) View.GONE else View.VISIBLE
-        locationButton.show("VPN location: ${app.store.vpnLocation}")
+        updateModeSegment(Mode.entries.indexOf(mode))
+        locationCard.visibility = if (mode == Mode.ADBLOCK) View.GONE else View.VISIBLE
+        locationValue.show(app.store.vpnLocation)
 
         val counts = app.stats.counts()
         val number = NumberFormat.getIntegerInstance()
-        blockedToday.show("${number.format(counts.blocked)} blocked today")
-        blockedMore.show("out of ${number.format(counts.lookups)} lookups · ${number.format(counts.total)} blocked in total")
+        blockedToday.show(number.format(counts.blocked))
+        blockedToday.setTextColor(getColor(if (counts.blocked > 0) R.color.good else R.color.ink))
+        blockedTotal.show(number.format(counts.total))
+        blockedSub.show("${number.format(counts.lookups)} lookups · all-time")
 
         refreshTodo()
     }
@@ -290,13 +439,20 @@ class MainActivity : ColumnActivity() {
         shownTodo = keys
         todo.removeAllViews()
         if (items.isEmpty()) return
-        val box = todo.card(top = 16)
-        box.text("To do", 18f, bold = true)
+        val box = todo.card(top = 12).apply {
+            val warn = getColor(R.color.waiting)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(getColor(R.color.waiting_surface))
+                setStroke(dp(1), (warn and 0x00FFFFFF) or 0x55000000)
+            }
+        }
+        box.text("Setup needed", 16f, bold = true, color = R.color.waiting)
         for (item in items) {
-            box.text(item.text, 15f, top = 10)
+            box.text(item.text, 14f, top = 8)
             box.button(item.button, top = 8, onClick = item.action)
             item.done?.let { done ->
-                box.button("I've done this", top = 8) {
+                box.button("I've done this", top = 6) {
                     done()
                     refresh()
                 }

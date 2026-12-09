@@ -5,23 +5,23 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Switch
 import android.widget.TextView
 
 class LookupsActivity : Activity() {
     private lateinit var search: EditText
-    private lateinit var onlyBlocked: CheckBox
+    private lateinit var onlyBlocked: Switch
     private lateinit var emptyView: TextView
     private lateinit var listView: ListView
     private lateinit var adapter: LookupAdapter
@@ -34,39 +34,46 @@ class LookupsActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(16), dp(20), 0)
+        root.setPadding(dp(18), dp(14), dp(18), 0)
         setContentView(root)
         root.padForSystemBars()
 
-        root.topBar("What was blocked") { finish() }
+        root.topBar("What was blocked", trailingLabel = "Refresh", onTrailing = { rebuild() }) { finish() }
         root.text(
-            "Newest first. Tap a name to allow or block it. A change can take 10 seconds to reach apps. This list is never saved.",
-            14f, color = R.color.ink_secondary, top = 4,
+            "Newest first. Tap any domain to allow or block it. Changes take up to 10 seconds to reach apps. Never saved to storage.",
+            13f, color = R.color.ink_secondary, top = 2,
         )
 
-        search = EditText(this)
-        search.hint = "Search"
-        search.setSingleLine()
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = rebuild()
-        })
-        root.addView(search)
+        search = root.searchPill("Search domains", top = 10) { rebuild() }
 
-        onlyBlocked = CheckBox(this)
-        onlyBlocked.text = "Only blocked"
-        onlyBlocked.isChecked = true
-        onlyBlocked.setOnCheckedChangeListener { _, _ -> rebuild() }
-        root.addView(onlyBlocked)
-        root.button("Refresh", top = 4) { rebuild() }
+        val filterCard = root.card(top = 10, paddingH = 14, paddingV = 8)
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val filterLabel = TextView(this).apply {
+            text = "Only blocked"
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        }
+        filterRow.addView(filterLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        onlyBlocked = Switch(this).apply {
+            isChecked = true
+            setOnCheckedChangeListener { _, _ -> rebuild() }
+        }
+        filterRow.setOnClickListener { onlyBlocked.toggle() }
+        filterRow.addView(onlyBlocked)
+        filterCard.addView(filterRow)
 
-        emptyView = root.text("Nothing yet. Use a few apps, then come back.", 15f, color = R.color.ink_secondary, top = 16)
+        emptyView = root.text("Nothing yet. Use a few apps, then come back.", 14.5f, color = R.color.ink_secondary, top = 20).apply {
+            gravity = Gravity.CENTER
+        }
         adapter = LookupAdapter()
         listView = ListView(this).apply {
             divider = ColorDrawable(getColor(R.color.outline))
             dividerHeight = dp(1)
-            setPadding(0, dp(8), 0, dp(24))
+            setPadding(0, dp(6), 0, dp(24))
             clipToPadding = false
             emptyView = this@LookupsActivity.emptyView
             setOnItemClickListener { _, _, position, _ ->
@@ -75,7 +82,7 @@ class LookupsActivity : Activity() {
         }
         listView.adapter = adapter
         val listParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        listParams.topMargin = dp(6)
+        listParams.topMargin = dp(8)
         root.addView(listView, listParams)
     }
 
@@ -126,6 +133,13 @@ class LookupsActivity : Activity() {
         return parent
     }
 
+    private class RowViews(
+        val dot: View,
+        val name: TextView,
+        val detail: TextView,
+        val count: TextView,
+    )
+
     private inner class LookupAdapter : ArrayAdapter<Lookup>(this, 0) {
         private val selectableBg: Int by lazy {
             val tv = TypedValue()
@@ -142,28 +156,52 @@ class LookupsActivity : Activity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val row: LinearLayout
-            val nameView: TextView
-            val detailView: TextView
+            val views: RowViews
             if (convertView == null) {
                 row = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                     if (selectableBg != 0) setBackgroundResource(selectableBg)
                 }
-                nameView = row.text(size = 15f, bold = true)
-                detailView = row.text(size = 13f, color = R.color.ink_secondary, top = 2)
-                row.tag = nameView to detailView
+                val dot = View(context)
+                val dotLp = LinearLayout.LayoutParams(dp(8), dp(8))
+                dotLp.marginEnd = dp(12)
+                row.addView(dot, dotLp)
+
+                val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                val nameView = col.text(size = 15f, bold = true)
+                val detailView = col.text(size = 12.5f, color = R.color.ink_secondary, top = 2)
+                row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val countView = TextView(context).apply {
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(getColor(R.color.ink_secondary))
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(getColor(R.color.surface_elevated))
+                    }
+                }
+                val countLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                countLp.marginStart = dp(8)
+                row.addView(countView, countLp)
+
+                views = RowViews(dot, nameView, detailView, countView)
+                row.tag = views
             } else {
                 row = convertView as LinearLayout
-                @Suppress("UNCHECKED_CAST")
-                val pair = row.tag as Pair<TextView, TextView>
-                nameView = pair.first
-                detailView = pair.second
+                views = row.tag as RowViews
             }
 
             val item = getItem(position)!!
-            nameView.text = item.name
-            nameView.setTextColor(getColor(if (item.blocked) R.color.problem else R.color.ink))
+            views.dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(if (item.blocked) R.color.problem else R.color.good))
+            }
+            views.name.text = item.name
+            views.name.setTextColor(getColor(if (item.blocked) R.color.problem else R.color.ink))
 
             val custom = app.filters.policy().customRuleFor(item.name)
             val mine = when {
@@ -175,7 +213,8 @@ class LookupsActivity : Activity() {
             }
             val why = if (item.blocked && !item.reason.isNullOrEmpty() && custom == null) " (${item.reason})" else ""
             val ago = DateUtils.getRelativeTimeSpanString(item.at, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
-            detailView.text = "${if (item.blocked) "Blocked" else "Allowed"}$why · $ago · ${item.times}×$mine"
+            views.detail.text = "${if (item.blocked) "Blocked" else "Allowed"}$why · $ago$mine"
+            views.count.text = "${item.times}×"
             return row
         }
     }

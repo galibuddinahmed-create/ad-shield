@@ -5,17 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Switch
 import android.widget.TextView
 import kotlin.concurrent.thread
 
@@ -37,32 +35,26 @@ class ExcludedAppsActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(16), dp(20), 0)
+        root.setPadding(dp(18), dp(14), dp(18), 0)
         setContentView(root)
         root.padForSystemBars()
 
         root.topBar("Excluded apps") { finish() }
         root.text(
-            "Traffic from checked apps goes straight out without ad blocking.",
-            14f, color = R.color.ink_secondary, top = 4,
+            "Traffic from switched-on apps goes straight out, bypassing Ad Shield.",
+            13.5f, color = R.color.ink_secondary, top = 2,
         )
 
-        search = EditText(this)
-        search.hint = "Search apps"
-        search.setSingleLine()
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = filter()
-        })
-        root.addView(search)
+        search = root.searchPill("Search apps", top = 10) { filter() }
 
-        statusText = root.text("Loading apps…", 15f, color = R.color.ink_secondary, top = 16)
+        statusText = root.text("Loading apps…", 14.5f, color = R.color.ink_secondary, top = 20).apply {
+            gravity = Gravity.CENTER
+        }
         adapter = AppAdapter()
         listView = ListView(this).apply {
             divider = ColorDrawable(getColor(R.color.outline))
             dividerHeight = dp(1)
-            setPadding(0, dp(8), 0, dp(24))
+            setPadding(0, dp(6), 0, dp(24))
             clipToPadding = false
             emptyView = statusText
             setOnItemClickListener { _, _, position, _ ->
@@ -71,7 +63,7 @@ class ExcludedAppsActivity : Activity() {
         }
         listView.adapter = adapter
         val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        params.topMargin = dp(6)
+        params.topMargin = dp(8)
         root.addView(listView, params)
 
         loadApps()
@@ -145,41 +137,42 @@ class ExcludedAppsActivity : Activity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val row: LinearLayout
-            val check: CheckBox
+            val toggle: Switch
             val titleView: TextView
             val pkgView: TextView
             if (convertView == null) {
                 row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(10), dp(4), dp(10))
+                    setPadding(dp(4), dp(12), dp(4), dp(12))
                     if (selectableBg != 0) setBackgroundResource(selectableBg)
                 }
-                check = CheckBox(context).apply {
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    isClickable = false
-                }
-                row.addView(check)
                 val labels = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(10), 0, 0, 0)
+                    setPadding(0, 0, dp(12), 0)
                 }
                 titleView = labels.text(size = 15f, bold = true)
                 pkgView = labels.text(size = 12f, color = R.color.ink_secondary, top = 2)
                 row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.tag = Triple(check, titleView, pkgView)
+
+                toggle = Switch(context).apply {
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    isClickable = false
+                }
+                row.addView(toggle)
+                row.tag = Triple(toggle, titleView, pkgView)
             } else {
                 row = convertView as LinearLayout
                 @Suppress("UNCHECKED_CAST")
-                val triple = row.tag as Triple<CheckBox, TextView, TextView>
-                check = triple.first
+                val triple = row.tag as Triple<Switch, TextView, TextView>
+                toggle = triple.first
                 titleView = triple.second
                 pkgView = triple.third
             }
 
             val entry = getItem(position)!!
-            check.isChecked = entry.packageName in app.store.excludedApps
+            toggle.isChecked = entry.packageName in app.store.excludedApps
             titleView.text = entry.label
             pkgView.text = entry.packageName
             return row

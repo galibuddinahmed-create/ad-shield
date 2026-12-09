@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="accent">#7FD6BE</color>
+    <color name="brand">#10B981</color>
+    <color name="brand_soft">#2210B981</color>
+    <color name="accent">#10B981</color>
     <color name="background">#000000</color>
-    <color name="surface">#0B0B0B</color>
-    <color name="outline">#222222</color>
-    <color name="button_secondary">#141414</color>
-    <color name="ripple">#2EFFFFFF</color>
-    <color name="ink">#F5F5F5</color>
-    <color name="ink_secondary">#A6A6A6</color>
-    <color name="problem">#E05555</color>
+    <color name="surface">#0F1112</color>
+    <color name="surface_elevated">#171B1D</color>
+    <color name="outline">#1F2528</color>
+    <color name="button_secondary">#171B1D</color>
+    <color name="ripple">#26FFFFFF</color>
+    <color name="ink">#F8FAFC</color>
+    <color name="ink_secondary">#8E98A2</color>
+    <color name="on_status">#FFFFFF</color>
+    <color name="good">#10B981</color>
+    <color name="good_surface">#0A221A</color>
+    <color name="waiting">#F59E0B</color>
+    <color name="waiting_surface">#221908</color>
+    <color name="problem">#EF4444</color>
+    <color name="problem_surface">#260D10</color>
+    <color name="idle">#64748B</color>
+    <color name="idle_surface">#101316</color>
 </resources>

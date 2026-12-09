@@ -7,8 +7,9 @@ a POCO F6 Pro (HyperOS 3, Android 16): explain manual steps plainly, Xiaomi-spec
 
 - Replaces paid Control D. Free DNS services were rejected because they can impose limits, so the
   blocking must happen on the phone.
-- Just an ad blocker: **no built-in VPN**. It pauses while the owner's own VPN app is on and comes back
-  afterwards by itself. (A built-in VPN was considered on 2026-11-23 and dropped again by the owner.)
+- Three modes: **Ad block only** (zero-overhead local DNS blocking), **Ad block + VPN**, and **VPN only**
+  (powered by embedded `sing-box` v1.14.8 `libbox.aar` + RiseupVPN OpenVPN endpoints, auto-probed fastest-first).
+- True OLED dark mode (`#000000`) selectable via **Settings → Appearance** (`ThemeMode`).
 - The permanent notification can be hidden (Settings → Notification).
 
 ## Build
@@ -23,9 +24,9 @@ Same signing key and secrets as the owner's other apps; never regenerate the key
 
 ## How it fits together
 
-- `ShieldService` (plain foreground service) is the brain. `TunnelService` (VpnService) only opens the
-  tunnel, which routes just a pretend DNS server, 10.111.222.2, into `Tunnel`. All other traffic
-  bypasses the app (and any apps chosen in `ExcludedAppsActivity` via `addDisallowedApplication`).
+- Keep `useLegacyPackaging = true` for `jniLibs` so `libbox.so` stays compressed inside the APK (~40 MB instead of 130 MB).
+- `TunnelService` (`VpnService`) opens both the light `Ad block` TUN (`open()`) and the full `sing-box` TUN (`openVpn()`, `10.111.222.1/30`). Keep `10.111.222.1` so `NetworkWatch.otherVpnActive()` recognizes Ad Shield's own tunnel.
+- `ShieldService` is still separate from `TunnelService` so Android restarts it after process death.
 - `Tunnel` → `core/Resolver` (with CNAME-block caching & in-flight coalescing) → `core/Policy` (my rules → never-block names → lists) → `Upstream` (DoT port 853 with pooled TLS sockets → DoH → network DNS, unless Strict encrypted).
 - `core/Handover` decides when the VPN slot may be taken. `NetworkWatch` spots other VPNs.
 - `Filters` holds the lists as sorted hashes (`core/RuleList`) and updates them (`pro`, `proplus`, `adguard`, optional `xiaomi` & `threat`).

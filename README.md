@@ -13,10 +13,15 @@ subscription and no lookup quota.
 3. Do the items under **To do** in the app (background use, and Autostart on Xiaomi).
 4. Don't set any VPN to "Always-on".
 
-## Using your own VPN
+## Using your own VPN (or the built-in test VPN)
 
-Just connect it. Android allows one at a time, so Ad Shield pauses. About 30 seconds after you
-disconnect, it comes back by itself. While paused, ads are not blocked.
+Switch between **Ad block**, **Ad block + VPN**, and **VPN only** right on the main screen (powered by [RiseupVPN](https://riseup.net/vpn) via `sing-box`, with automatic fastest-server selection across Amsterdam, Paris, Montreal, and Miami).
+
+If you connect your own separate VPN app while in **Ad block** mode, Ad Shield pauses automatically and comes back about 30 seconds after you disconnect it.
+
+## True OLED Dark Mode
+
+Go to **Settings → Appearance** to pick **Follow phone**, **True OLED** (`#000000` pure black), or **Light**.
 
 ## Hiding the notification
 
