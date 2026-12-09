@@ -65,7 +65,7 @@ class LookupsActivity : Activity() {
             clipToPadding = false
             emptyView = this@LookupsActivity.emptyView
             setOnItemClickListener { _, _, position, _ ->
-                adapter.getItem(position)?.let { choose(it.name) }
+                this@LookupsActivity.adapter.getItem(position)?.let { choose(it.name) }
             }
         }
         listView.adapter = adapter

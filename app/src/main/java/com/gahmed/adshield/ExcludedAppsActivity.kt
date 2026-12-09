@@ -61,7 +61,7 @@ class ExcludedAppsActivity : Activity() {
             clipToPadding = false
             emptyView = statusText
             setOnItemClickListener { _, _, position, _ ->
-                adapter.getItem(position)?.let { toggle(it) }
+                this@ExcludedAppsActivity.adapter.getItem(position)?.let { toggle(it) }
             }
         }
         listView.adapter = adapter
