@@ -46,6 +46,9 @@ class App : Application() {
     var resumesAt = 0L
         private set
 
+    @Volatile
+    var vpnError: String? = null
+
     override fun onCreate() {
         super.onCreate()
         store = Store(this)

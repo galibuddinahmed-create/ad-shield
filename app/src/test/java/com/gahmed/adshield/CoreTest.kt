@@ -8,6 +8,8 @@ import com.gahmed.adshield.core.Policy
 import com.gahmed.adshield.core.Resolver
 import com.gahmed.adshield.core.RuleList
 import com.gahmed.adshield.core.Verdict
+import com.gahmed.adshield.core.VpnConfig
+import com.gahmed.adshield.core.VpnEndpoint
 import com.gahmed.adshield.core.put16
 import com.gahmed.adshield.core.u16
 import com.gahmed.adshield.core.u8
@@ -405,5 +407,41 @@ class HandoverTest {
     @Test
     fun aClockSetBackDoesNotWaitForEver() {
         assertEquals(Step.TAKE_SLOT, step(paused = now + 2 * Handover.MAX_PAUSE_MS, hold = now + 2 * Handover.CONNECTING_MS))
+    }
+}
+
+class VpnConfigTest {
+    @Test
+    fun splitsRiseupCertBundle() {
+        val bundle = """
+            -----BEGIN RSA PRIVATE KEY-----
+            LINE1
+            LINE2
+            -----END RSA PRIVATE KEY-----
+            -----BEGIN CERTIFICATE-----
+            CERT1
+            -----END CERTIFICATE-----
+        """.trimIndent()
+        val (key, cert) = VpnConfig.splitPem(bundle)!!
+        assertTrue(key.startsWith("-----BEGIN RSA PRIVATE KEY-----"))
+        assertTrue(key.endsWith("-----END RSA PRIVATE KEY-----"))
+        assertTrue(cert.startsWith("-----BEGIN CERTIFICATE-----"))
+        assertTrue(cert.endsWith("-----END CERTIFICATE-----"))
+    }
+
+    @Test
+    fun buildsAdblockAndVpnOnlyConfigs() {
+        val eps = listOf(VpnEndpoint("51.15.9.205", 1194, "udp"))
+        val adblockCfg = VpnConfig.buildRiseupConfig(eps, "CA\nLINE", "CERT\nLINE", "KEY\nLINE", blockAds = true)
+        assertTrue("\"type\": \"openvpn-client\"" in adblockCfg)
+        assertTrue("\"10.111.222.1/30\"" in adblockCfg)
+        assertTrue("\"adshield-dns\"" in adblockCfg)
+        assertTrue("\"vpn-dns-in\"" in adblockCfg)
+        assertTrue("\"level\": \"error\"" in adblockCfg)
+        assertTrue("\"CA\\nLINE\"" in adblockCfg)
+
+        val vpnOnlyCfg = VpnConfig.buildRiseupConfig(eps, "CA", "CERT", "KEY", blockAds = false)
+        assertTrue("\"vpn-dns\"" in vpnOnlyCfg)
+        assertFalse("\"vpn-dns-in\"" in vpnOnlyCfg)
     }
 }

@@ -7,6 +7,8 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.TunOptions
 
 /**
  * Only opens the tunnel. [ShieldService] does the thinking and is the service that must survive.
@@ -51,6 +53,40 @@ class TunnelService : VpnService() {
         for (pkg in excludedApps) {
             runCatching { builder.addDisallowedApplication(pkg) }
         }
+        return builder.establish()
+    }
+
+    fun openVpn(configure: PendingIntent, options: TunOptions, excludedApps: Set<String>): ParcelFileDescriptor? {
+        val builder = Builder()
+            .setSession(getString(R.string.app_name))
+            .setConfigureIntent(configure)
+            .setMtu(options.mtu)
+            .allowBypass()
+            .setMetered(false)
+            .addDisallowedApplication(packageName)
+        for (pkg in excludedApps) {
+            runCatching { builder.addDisallowedApplication(pkg) }
+        }
+        val inet4 = options.inet4Address
+        while (inet4.hasNext()) {
+            val addr = inet4.next()
+            builder.addAddress(addr.address(), addr.prefix())
+        }
+        val inet6 = options.inet6Address
+        while (inet6.hasNext()) {
+            val addr = inet6.next()
+            builder.addAddress(addr.address(), addr.prefix())
+        }
+        if (options.dnsMode?.value != Libbox.DNSModeDisabled) {
+            val dns = options.dnsServerAddress
+            var anyDns = false
+            while (dns.hasNext()) {
+                builder.addDnsServer(dns.next())
+                anyDns = true
+            }
+            if (!anyDns) builder.addDnsServer(TUNNEL_DNS)
+        }
+        builder.addRoute("0.0.0.0", 0)
         return builder.establish()
     }
 

@@ -49,6 +49,12 @@ android {
         noCompress += "list"
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
     testOptions {
         unitTests.all { it.testLogging { showStandardStreams = true } }
     }
@@ -60,5 +66,6 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/libbox.aar"))
     testImplementation("junit:junit:4.13.2")
 }

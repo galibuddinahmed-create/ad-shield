@@ -65,3 +65,15 @@ enum class LookupMode(val title: String, val detail: String) {
     ),
     NETWORK("My internet provider's DNS", "No other company involved, but your provider sees which sites you look up."),
 }
+
+enum class Mode(val title: String, val detail: String) {
+    ADBLOCK("Ad block only", "Blocks ads on your phone with zero VPN speed overhead."),
+    ADBLOCK_VPN("Ad block + VPN", "Unblocks sites in another country while still blocking ads."),
+    VPN_ONLY("VPN only", "Unblocks sites in another country with ad blocking off."),
+}
+
+enum class ThemeMode(val title: String, val detail: String) {
+    SYSTEM("Follow phone", "Light by day, true OLED black in dark mode."),
+    OLED("True OLED dark", "Always pure black (#000000) for OLED screens."),
+    LIGHT("Light", "Always light."),
+}

@@ -96,6 +96,14 @@ class SettingsActivity : ColumnActivity() {
             startActivity(Intent(this, ExcludedAppsActivity::class.java))
         }
 
+        val themeCard = column.card()
+        themeCard.text("Appearance", 18f, bold = true)
+        themeCard.choices(ThemeMode.entries, app.store.themeMode, { it.title }, { it.detail }) {
+            if (it == app.store.themeMode) return@choices
+            app.store.themeMode = it
+            recreate()
+        }
+
         val rulesCard = column.card()
         rulesCard.text("My rules", 18f, bold = true)
         rulesCard.button("Add a site to block", top = 10) { addRule(allow = false) }
@@ -280,7 +288,7 @@ class SettingsActivity : ColumnActivity() {
         val report = listOf(
             "Ad Shield ${packageManager.getPackageInfo(packageName, 0).versionName}",
             "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, build ${Build.DISPLAY}",
-            "enabled=${app.store.enabled} state=${app.state}",
+            "enabled=${app.store.enabled} state=${app.state} mode=${app.store.mode} vpn=${app.store.vpnLocation} theme=${app.store.themeMode} vpnError=${app.vpnError}",
             "other VPN seen now=${NetworkWatch.otherVpnActive(this)} before=${app.store.sawOtherVpn}",
             "hold until=${Date(app.store.holdUntil)} paused until=${Date(app.store.pausedUntil)}",
             "network validated=${underlying?.validated} dns servers=${underlying?.servers?.size} private dns on=${underlying?.privateDns != null}",

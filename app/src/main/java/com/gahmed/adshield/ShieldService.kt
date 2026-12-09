@@ -32,6 +32,10 @@ class ShieldService : Service() {
     private lateinit var notices: Notices
 
     private var tunnel: Tunnel? = null
+    private var vpnTunnel: VpnTunnel? = null
+    @Volatile
+    private var vpnReady = false
+    private val hasTunnel get() = tunnel != null || vpnTunnel != null
     private var lastStartId = 0
     private var destroyed = false
     private var foreground = false
@@ -67,7 +71,10 @@ class ShieldService : Service() {
         super.onCreate()
         shield = app
         notices = Notices(this)
-        watch = NetworkWatch(this, handler) { if (foreground) reconcile() }
+        watch = NetworkWatch(this, handler) {
+            if (vpnReady) vpnTunnel?.resetNetwork()
+            if (foreground) reconcile()
+        }
         watch.start()
         val local = Intent(this, TunnelService::class.java).setAction(TunnelService.ACTION_LOCAL)
         bindService(local, connection, Context.BIND_AUTO_CREATE)
@@ -102,8 +109,11 @@ class ShieldService : Service() {
                     .coerceIn(60_000L, Handover.MAX_PAUSE_MS)
                 store.pausedUntil = System.currentTimeMillis() + duration
             }
-            ACTION_REOPEN -> if (tunnel != null && store.enabled && !NetworkWatch.otherVpnActive(this)) {
-                closeTunnel()
+            ACTION_REOPEN -> {
+                store.holdUntil = 0
+                if (hasTunnel && store.enabled && !NetworkWatch.otherVpnActive(this)) {
+                    closeTunnel()
+                }
             }
         }
         Log.i(TAG, "start ${intent?.action ?: "restart"}")
@@ -126,7 +136,7 @@ class ShieldService : Service() {
         handler.removeCallbacks(recheck)
         val store = shield.store
         val now = System.currentTimeMillis()
-        val running = tunnel != null
+        val running = hasTunnel
         val other = !running && NetworkWatch.otherVpnActive(this)
         if (other) {
             if (!store.sawOtherVpn) {
@@ -175,7 +185,12 @@ class ShieldService : Service() {
     }
 
     private fun showRunning() {
-        shield.publish(if (shield.upstream.underlying?.privateDns != null) State.PRIVATE_DNS else State.BLOCKING)
+        if (vpnTunnel != null && !vpnReady) {
+            shield.publish(State.STARTING)
+            return
+        }
+        val privateDnsBlocks = shield.store.mode != Mode.VPN_ONLY && shield.upstream.underlying?.privateDns != null
+        shield.publish(if (privateDnsBlocks) State.PRIVATE_DNS else State.BLOCKING)
     }
 
     private fun takeSlot() {
@@ -195,17 +210,53 @@ class ShieldService : Service() {
                 shield.publish(State.NEEDS_PERMISSION)
                 return
             }
-            val descriptor = service.open(notices.openApp(), shield.store.excludedApps)
-            if (descriptor == null) {
-                hold(Handover.LOST_MS)
-                shield.publish(State.WAITING, shield.store.holdUntil)
-                return
-            }
             watch.refresh()
-            tunnel = Tunnel(descriptor, shield.resolver, shield.lookups, ::tunnelLost).also { it.start() }
-            Log.i(TAG, "tunnel up")
-            showRunning()
-            shield.filters.updateIfDue()
+            val mode = shield.store.mode
+            if (mode == Mode.ADBLOCK) {
+                shield.vpnError = null
+                val descriptor = service.open(notices.openApp(), shield.store.excludedApps)
+                if (descriptor == null) {
+                    hold(Handover.LOST_MS)
+                    shield.publish(State.WAITING, shield.store.holdUntil)
+                    return
+                }
+                tunnel = Tunnel(descriptor, shield.resolver, shield.lookups, ::tunnelLost).also { it.start() }
+                Log.i(TAG, "tunnel up")
+                showRunning()
+                shield.filters.updateIfDue()
+            } else {
+                shield.vpnError = null
+                vpnReady = false
+                shield.publish(State.STARTING)
+                val loc = shield.store.vpnLocation
+                vpnTunnel = VpnTunnel(
+                    context = this,
+                    tunnelService = service,
+                    configureIntent = notices.openApp(),
+                    mode = mode,
+                    location = loc,
+                    onConnected = { which ->
+                        handler.post {
+                            if (destroyed || vpnTunnel !== which) return@post
+                            vpnReady = true
+                            Log.i(TAG, "tunnel up")
+                            showRunning()
+                            notices.update(shield.state, shield.resumesAt)
+                            shield.filters.updateIfDue()
+                        }
+                    },
+                    onFailed = { which, error ->
+                        handler.post {
+                            if (destroyed || vpnTunnel !== which) return@post
+                            shield.vpnError = error
+                            vpnTunnel = null
+                            vpnReady = false
+                            hold(Handover.LOST_MS)
+                            reconcile()
+                        }
+                    },
+                ).also { it.start() }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "couldn't start blocking", e)
             hold(Handover.LOST_MS)
@@ -241,6 +292,9 @@ class ShieldService : Service() {
     private fun closeTunnel() {
         tunnel?.close()
         tunnel = null
+        vpnReady = false
+        vpnTunnel?.close()
+        vpnTunnel = null
     }
 
     private fun wakeIntent(): PendingIntent = PendingIntent.getBroadcast(

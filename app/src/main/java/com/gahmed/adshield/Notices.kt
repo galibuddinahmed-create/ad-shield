@@ -15,13 +15,28 @@ class StatusText(val title: String, val detail: String)
 
 fun Context.statusText(state: State, resumesAt: Long): StatusText {
     val time = if (resumesAt > 0) DateFormat.getTimeFormat(this).format(Date(resumesAt)) else "soon"
+    val mode = app.store.mode
+    val loc = app.store.vpnLocation
+    val vpnError = app.vpnError
     return when (state) {
-        State.OFF -> StatusText("Blocking is off", "Tap Turn on to block ads in all apps.")
-        State.STARTING -> StatusText("Starting", "This takes a second or two.")
-        State.BLOCKING -> StatusText("Blocking ads", "Working in all apps, on Wi-Fi and mobile data.")
+        State.OFF -> StatusText("Blocking is off", "Tap Turn on to start ${mode.title.lowercase()}.")
+        State.STARTING -> when (mode) {
+            Mode.ADBLOCK -> StatusText("Starting", "This takes a second or two.")
+            Mode.ADBLOCK_VPN -> StatusText("Connecting to $loc…", "Starting RiseupVPN with ad blocking.")
+            Mode.VPN_ONLY -> StatusText("Connecting to $loc…", "Starting RiseupVPN (ad blocking off).")
+        }
+        State.BLOCKING -> when (mode) {
+            Mode.ADBLOCK -> StatusText("Blocking ads", "Working in all apps, on Wi-Fi and mobile data.")
+            Mode.ADBLOCK_VPN -> StatusText("Blocking ads + VPN ($loc)", "Traffic routed via RiseupVPN ($loc). Ads are blocked.")
+            Mode.VPN_ONLY -> StatusText("VPN on ($loc)", "Traffic routed via RiseupVPN ($loc). Ad blocking is off.")
+        }
         State.PRIVATE_DNS -> StatusText("Not blocking: Private DNS is on", "Set Private DNS to Off in your phone's settings.")
         State.OTHER_VPN -> StatusText("Paused: your VPN is on", "Blocking comes back by itself after you disconnect it.")
-        State.WAITING -> StatusText("Waiting for your VPN", "Blocking comes back by $time unless your VPN connects.")
+        State.WAITING -> if (vpnError != null) {
+            StatusText("Retrying VPN", "Last error: $vpnError")
+        } else {
+            StatusText("Waiting for your VPN", "Blocking comes back by $time unless your VPN connects.")
+        }
         State.PAUSED -> StatusText("Paused", "Blocking comes back at $time.")
         State.NEEDS_PERMISSION -> StatusText("Permission needed", "Open Ad Shield and tap Allow.")
     }

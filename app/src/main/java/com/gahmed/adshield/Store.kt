@@ -48,6 +48,18 @@ class Store(context: Context) {
         get() = prefs.getBoolean("use_dot", true)
         set(value) = prefs.edit().putBoolean("use_dot", value).apply()
 
+    var mode: Mode
+        get() = Mode.entries.find { it.name == prefs.getString("mode", null) } ?: Mode.ADBLOCK
+        set(value) = prefs.edit().putString("mode", value.name).apply()
+
+    var vpnLocation: String
+        get() = prefs.getString("vpn_location", null) ?: "Paris"
+        set(value) = prefs.edit().putString("vpn_location", value).apply()
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.entries.find { it.name == prefs.getString("theme_mode", null) } ?: ThemeMode.SYSTEM
+        set(value) = prefs.edit().putString("theme_mode", value.name).apply()
+
     val excludedApps: Set<String> get() = prefs.getStringSet("excluded_apps", null)?.toSet() ?: emptySet()
 
     fun setExcludedApp(pkg: String, excluded: Boolean) {

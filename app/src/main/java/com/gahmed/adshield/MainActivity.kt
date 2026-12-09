@@ -18,6 +18,8 @@ import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import java.text.NumberFormat
 
@@ -28,6 +30,8 @@ class MainActivity : ColumnActivity() {
     private lateinit var main: Button
     private lateinit var second: Button
     private lateinit var pauseLonger: Button
+    private lateinit var modeGroup: RadioGroup
+    private lateinit var locationButton: Button
     private lateinit var blockedToday: TextView
     private lateinit var blockedMore: TextView
     private lateinit var todo: LinearLayout
@@ -63,6 +67,28 @@ class MainActivity : ColumnActivity() {
         }
         pauseLonger = column.button("Pause longer…", top = 8) { pickPauseDuration() }
         pauseLonger.visibility = View.GONE
+
+        val modeCard = column.card(top = 16)
+        modeCard.text("Mode", 18f, bold = true)
+        modeGroup = RadioGroup(this)
+        for ((index, option) in Mode.entries.withIndex()) {
+            val radio = RadioButton(this)
+            radio.id = index + 1
+            radio.text = "${option.title}\n${option.detail}"
+            radio.setTextColor(getColor(R.color.ink))
+            radio.setPadding(0, dp(6), 0, dp(6))
+            modeGroup.addView(radio)
+        }
+        modeGroup.check(Mode.entries.indexOf(app.store.mode) + 1)
+        modeGroup.setOnCheckedChangeListener { _, id ->
+            val picked = Mode.entries.getOrNull(id - 1) ?: return@setOnCheckedChangeListener
+            if (picked == app.store.mode) return@setOnCheckedChangeListener
+            app.store.mode = picked
+            refresh()
+            if (app.store.enabled) ShieldService.send(this, ShieldService.ACTION_REOPEN)
+        }
+        modeCard.addView(modeGroup)
+        locationButton = modeCard.button("VPN location: ${app.store.vpnLocation}", top = 8) { pickLocation() }
 
         val statsCard = column.card(top = 16)
         blockedToday = statsCard.text(size = 28f, bold = true)
@@ -144,6 +170,23 @@ class MainActivity : ColumnActivity() {
         ShieldService.send(this, if (blocking) ShieldService.ACTION_PAUSE else ShieldService.ACTION_RESUME)
     }
 
+    private fun pickLocation() {
+        val options = Riseup(this).cachedLocations()
+        AlertDialog.Builder(this)
+            .setTitle("VPN location")
+            .setItems(options.toTypedArray()) { _, which ->
+                val chosen = options[which]
+                if (chosen == app.store.vpnLocation) return@setItems
+                app.store.vpnLocation = chosen
+                refresh()
+                if (app.store.enabled && app.store.mode != Mode.ADBLOCK) {
+                    ShieldService.send(this, ShieldService.ACTION_REOPEN)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun pickPauseDuration() {
         val options = arrayOf("5 minutes", "15 minutes", "1 hour")
         val durations = longArrayOf(300_000L, 900_000L, 3_600_000L)
@@ -199,6 +242,12 @@ class MainActivity : ColumnActivity() {
         second.visibility = if (secondLabel == null) View.GONE else View.VISIBLE
         if (secondLabel != null) second.show(secondLabel)
         pauseLonger.visibility = if (state == State.PAUSED) View.VISIBLE else View.GONE
+
+        val mode = app.store.mode
+        val expectedId = Mode.entries.indexOf(mode) + 1
+        if (modeGroup.checkedRadioButtonId != expectedId) modeGroup.check(expectedId)
+        locationButton.visibility = if (mode == Mode.ADBLOCK) View.GONE else View.VISIBLE
+        locationButton.show("VPN location: ${app.store.vpnLocation}")
 
         val counts = app.stats.counts()
         val number = NumberFormat.getIntegerInstance()

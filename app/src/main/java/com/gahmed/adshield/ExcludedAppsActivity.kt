@@ -1,6 +1,7 @@
 package com.gahmed.adshield
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -27,6 +28,10 @@ class ExcludedAppsActivity : Activity() {
     private lateinit var adapter: AppAdapter
     private var allApps: List<AppEntry> = emptyList()
     private var changed = false
+
+    override fun attachBaseContext(newBase: Context?) {
+        super.attachBaseContext(newBase?.withThemeMode())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

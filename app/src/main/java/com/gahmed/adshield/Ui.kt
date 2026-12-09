@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -144,11 +146,32 @@ fun LinearLayout.topBar(title: String, onBack: () -> Unit) {
     addView(row)
 }
 
+fun Context.withThemeMode(): Context {
+    val override = when (Store(this).themeMode) {
+        ThemeMode.SYSTEM -> return this
+        ThemeMode.OLED -> Configuration.UI_MODE_NIGHT_YES
+        ThemeMode.LIGHT -> Configuration.UI_MODE_NIGHT_NO
+    }
+    val config = Configuration(resources.configuration)
+    config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or override
+    return createConfigurationContext(config)
+}
+
 /** A scrolling screen built in code, refreshed on state changes and optional polling. */
 abstract class ColumnActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val listener = { refresh() }
+    private var appliedTheme: ThemeMode? = null
     protected open val pollIntervalMs: Long = 0L
+
+    override fun attachBaseContext(newBase: Context?) {
+        super.attachBaseContext(newBase?.withThemeMode())
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        appliedTheme = app.store.themeMode
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -173,6 +196,10 @@ abstract class ColumnActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (appliedTheme != null && app.store.themeMode != appliedTheme) {
+            recreate()
+            return
+        }
         app.addListener(listener)
         handler.removeCallbacks(tick)
         tick.run()

@@ -2,6 +2,7 @@ package com.gahmed.adshield
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -24,6 +25,10 @@ class LookupsActivity : Activity() {
     private lateinit var emptyView: TextView
     private lateinit var listView: ListView
     private lateinit var adapter: LookupAdapter
+
+    override fun attachBaseContext(newBase: Context?) {
+        super.attachBaseContext(newBase?.withThemeMode())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

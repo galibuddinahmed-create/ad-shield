@@ -14,5 +14,6 @@ local.properties
 
 fakevpn/build/
 app/src/main/assets/lists/
+app/libs/libbox.aar
 e2e-out/
 __pycache__/
